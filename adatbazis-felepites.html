@@ -1,0 +1,849 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="A TC IT Asset Management PostgreSQL-adatbázisának felépítése: ágrajz, ER-diagramok, táblák, kapcsolatok, JSON-tárolók, migrációk.">
+<style>*,*::before,*::after{box-sizing:border-box}body{margin:0}img{max-width:100%}[hidden]{display:none!important}:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}</style>
+<title>TC ITAM adatbázis-térkép</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: a technical reference sheet. Sticky section bar, one reading column (max 1200px); trees, diagrams and tables scroll sideways in their own boxes. */
+:root {
+  --bg: #f4f6f9; --panel: #ffffff; --ink: #17202b; --muted: #5a6574; --line: #dbe1e8; --soft: #eef2f7;
+  --accent: #2256c2; --accent-ink: #ffffff;
+  --cascade: #c43d33; --restrict: #b56a00; --setnull: #3c6fb0; --soft-ref: #7b6a3a;
+  --d-loc: #2f7fc1; --d-master: #7c5cc4; --d-assets: #cf7a16; --d-people: #2e9a6f; --d-floor: #c24f87;
+  --d-projects: #c9443b; --d-docs: #858b22; --d-security: #17879a; --d-system: #6b7480;
+  --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; --mono: "IBM Plex Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e131a; --panel: #151c26; --ink: #e4e9f0; --muted: #9aa5b4; --line: #27313f; --soft: #1b2430;
+  --accent: #79a3ff; --accent-ink: #0e131a; --cascade: #f07a70; --restrict: #e9a640; --setnull: #79a3ff; --soft-ref: #cdb878; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e131a; --panel: #151c26; --ink: #e4e9f0; --muted: #9aa5b4; --line: #27313f; --soft: #1b2430;
+  --accent: #79a3ff; --accent-ink: #0e131a; --cascade: #f07a70; --restrict: #e9a640; --setnull: #79a3ff; --soft-ref: #cdb878; color-scheme: dark }
+
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel); }
+a { color: var(--accent); }
+.wrap { max-width: 1200px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(22px, 3.2vw, 30px); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 20px; font-weight: 600; }
+h3 { font-size: 15px; font-weight: 600; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+
+.topbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); }
+.topbar .wrap { display: flex; gap: 6px 16px; align-items: center; flex-wrap: wrap; padding-block: 8px; }
+.topbar b { font-size: 14px; }
+.topbar nav { display: flex; flex-wrap: wrap; gap: 2px; }
+.topbar nav a { text-decoration: none; color: var(--muted); padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+.topbar nav a:hover, .topbar nav a:focus-visible { background: var(--soft); color: var(--ink); outline: none; }
+
+header.intro { padding-block: 28px 8px; display: grid; gap: 12px; }
+.intro p { margin: 0; max-width: 72ch; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 22px; font-variant-numeric: tabular-nums; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.stats div { display: flex; gap: 6px; align-items: baseline; }
+.stats b { font-size: 18px; font-family: var(--mono); font-weight: 600; }
+
+section.block { padding-block: 26px 6px; display: grid; gap: 12px; }
+section.block > header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+section.block > header p { margin: 4px 0 0; max-width: 80ch; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.scroll-x { overflow-x: auto; max-width: 100%; }
+
+.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.legend .panel { padding: 12px 14px; display: grid; gap: 6px; align-content: start; }
+.legend ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 999px; padding: 2px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--dom, var(--accent)); box-shadow: inset 0 0 0 1px var(--dom, var(--accent)); }
+.chip:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dom-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dom); flex: none; display: inline-block; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 0 7px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; line-height: 18px; }
+.od-Cascade { color: var(--cascade); } .od-Restrict { color: var(--restrict); } .od-SetNull { color: var(--setnull); } .od-soft { color: var(--soft-ref); }
+.key { font-family: var(--mono); font-size: 11px; font-weight: 600; padding: 0 5px; border-radius: 4px; background: var(--soft); color: var(--ink); white-space: nowrap; }
+.key.pk { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.key.fk { background: color-mix(in srgb, var(--d-projects) 15%, transparent); }
+
+button.tool { font: inherit; font-size: 12.5px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button.tool:hover { background: var(--soft); }
+
+/* tree (branch diagram) */
+.tree-box { padding: 14px 16px; }
+ul.tree, ul.tree ul { list-style: none; margin: 0; padding: 0; }
+ul.tree ul { margin-left: 13px; padding-left: 16px; border-left: 1px solid var(--line); }
+ul.tree li { position: relative; padding: 3px 0; }
+ul.tree ul > li::before { content: ""; position: absolute; left: -16px; top: 14px; width: 12px; border-top: 1px solid var(--line); }
+.node { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.node .tog { width: 18px; height: 18px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 4px; font: 12px/1 var(--mono); cursor: pointer; padding: 0; flex: none; align-self: center; }
+.node .tog[disabled] { visibility: hidden; }
+.node a.tname { font-family: var(--mono); font-weight: 600; font-size: 13px; text-decoration: none; color: var(--ink); border-bottom: 2px solid var(--dom); }
+.node a.tname:hover { color: var(--accent); }
+.node .tdesc { color: var(--muted); font-size: 12.5px; min-width: 0; flex: 1 1 260px; }
+.node .also { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.node .also a { font-family: var(--mono); font-size: 11.5px; color: var(--muted); text-decoration: none; border: 1px dashed var(--line); border-radius: 4px; padding: 0 5px; }
+.node .also a:hover { color: var(--accent); border-color: var(--accent); }
+li.collapsed > ul { display: none; }
+
+/* ER diagrams */
+.er-grid { display: grid; gap: 14px; }
+.er-block { background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--dom); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; min-width: 0; }
+.er-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.er-desc { margin: 0; color: var(--muted); max-width: 90ch; }
+.er-canvas { background: var(--bg); border-radius: 8px; padding: 8px; }
+.er-canvas pre.mermaid { margin: 0; min-width: 640px; }
+
+/* catalog */
+.filterbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filterbar input[type="search"] { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); min-width: 0; flex: 1 1 260px; max-width: 420px; }
+.catalog { display: grid; gap: 8px; }
+details.tcard { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--dom); border-radius: 8px; min-width: 0; }
+details.tcard > summary { cursor: pointer; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; list-style: none; }
+details.tcard > summary::-webkit-details-marker { display: none; }
+details.tcard > summary::before { content: "▸"; color: var(--muted); font-size: 12px; }
+details.tcard[open] > summary::before { content: "▾"; }
+.tcard .tn { font-family: var(--mono); font-weight: 600; font-size: 14px; }
+.tcard .tsum { color: var(--muted); flex: 1 1 100%; font-size: 13px; }
+.tcard .body { padding: 0 14px 14px; display: grid; gap: 12px; min-width: 0; }
+.tcard .en { font-size: 12.5px; color: var(--muted); border-left: 2px solid var(--line); padding-left: 8px; }
+table.grid { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+table.grid th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.grid td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.grid tr:last-child td { border-bottom: 0; }
+table.grid td.c-name { font-family: var(--mono); font-weight: 500; white-space: nowrap; }
+table.grid td.c-type { font-family: var(--mono); color: var(--muted); white-space: nowrap; }
+table.grid td.c-doc { min-width: 220px; max-width: 46ch; }
+tr.hit td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.enumv { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.sub h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.sub ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.cols3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.empty { color: var(--muted); padding: 10px 2px; }
+
+.rel-wrap, .json-wrap { padding: 4px 6px; }
+footer { padding-block: 30px 40px; color: var(--muted); font-size: 12.5px; }
+@media (prefers-reduced-motion: no-preference) { details.tcard.flash { animation: flash 1.2s ease-out } @keyframes flash { from { box-shadow: 0 0 0 3px var(--accent) } to { box-shadow: 0 0 0 0 transparent } } }
+@media (max-width: 560px) { .stats b { font-size: 16px } table.grid td.c-doc { min-width: 160px } }
+</style>
+</head>
+<body>
+
+
+<div class="topbar"><div class="wrap">
+  <b>TC ITAM · adatbázis</b>
+  <nav aria-label="Részek">
+    <a href="#jelmagyarazat">Jelmagyarázat</a><a href="#agrajz">Ágrajz</a><a href="#er">ER-diagramok</a><a href="#tablak">Táblák</a>
+    <a href="#kapcsolatok">Kapcsolatok</a><a href="#logikai">Logikai hivatkozások</a><a href="#json">JSON-tárolók</a><a href="#migraciok">Migrációk</a>
+  </nav>
+</div></div>
+
+<main class="wrap">
+  <header class="intro">
+    <h1>TC IT Asset Management – adatbázis-térkép</h1>
+    <p class="muted">PostgreSQL adatbázis, Entity Framework Core 10 + Npgsql. Az adatok közvetlenül a <code>AppDbContextModelSnapshot.cs</code> modellből készültek (v0.19.0, 2026-12-03),
+      kiegészítve a domain-osztályok leírásaival. Minden tábla Id kulcsa automatikusan növekvő (identity), kivéve ahol a kulcs összetett vagy szöveges.</p>
+    <div class="stats" aria-label="Összesítés">
+      <div><b>53</b><span class="muted">tábla</span></div>
+      <div><b>497</b><span class="muted">oszlop</span></div>
+      <div><b>86</b><span class="muted">idegen kulcs</span></div>
+      <div><b>32</b><span class="muted">logikai hivatkozás</span></div>
+      <div><b>24</b><span class="muted">globális beállításkulcs</span></div>
+      <div><b>10</b><span class="muted">személyes beállításkulcs</span></div>
+      <div><b>23</b><span class="muted">migráció</span></div>
+    </div>
+  </header>
+
+  <section class="block" id="jelmagyarazat">
+    <header><h2>Jelmagyarázat</h2></header>
+    <div class="legend">
+      <div class="panel"><h3>Területek</h3><div class="chips" id="legend-domains"></div></div>
+      <div class="panel"><h3>Törlési viselkedés (idegen kulcs)</h3>
+        <ul>
+          <li><span class="pill od-Cascade">Cascade</span> a szülő törlésekor ez a sor is törlődik</li>
+          <li><span class="pill od-Restrict">Restrict</span> a szülő nem törölhető, amíg ez hivatkozik rá</li>
+          <li><span class="pill od-SetNull">SetNull</span> a szülő törlésekor a hivatkozás üres lesz, a sor megmarad</li>
+          <li><span class="pill od-soft">logikai</span> nincs adatbázis-kényszer: a hivatkozás a törlés után is megmarad</li>
+        </ul></div>
+      <div class="panel"><h3>Jelölések</h3>
+        <ul>
+          <li><span class="key pk">PK</span> elsődleges kulcs · <span class="key fk">FK</span> idegen kulcs</li>
+          <li><span class="key">UQ</span> egyedi index · <span class="key">NOT NULL</span> kötelező</li>
+          <li><code>jsonb</code> JSON-objektum · <code>integer[]</code>, <code>text[]</code> lista egy oszlopban</li>
+          <li>Ágrajz: <code>szülő → gyerek</code>; szaggatott keret = további hivatkozás</li>
+        </ul></div>
+    </div>
+  </section>
+
+  <section class="block" id="agrajz">
+    <header>
+      <div><h2>Ágrajz</h2>
+        <p class="muted">Ki kinek a része: minden tábla egyszer szerepel, a fő szülője alatt. A további hivatkozásait (idegen kulcsok más táblákra) a szaggatott keretes nevek mutatják. Egy névre kattintva a tábla minden oszlopa megnyílik.</p></div>
+      <div class="chips"><button class="tool" id="tree-open">Mind kinyit</button><button class="tool" id="tree-close">Mind becsuk</button></div>
+    </header>
+    <div class="panel tree-box scroll-x"><ul class="tree" id="tree"></ul></div>
+  </section>
+
+  <section class="block" id="er">
+    <header><div><h2>ER-diagramok területenként</h2>
+      <p class="muted">Táblák kulcsokkal és a kapcsolatok számosságával (<code>||</code> = kötelező szülő, <code>|o</code> = opcionális, <code>o{</code> = sok gyerek). A címkén az idegen kulcs oszlopa és a törlési viselkedés áll. Más területek táblái oszlopok nélkül jelennek meg.</p></div></header>
+    <div class="er-grid">
+    <section class="er-block" id="er-loc" style="--dom: var(--d-loc)">
+      <div class="er-head"><span class="dom-dot"></span><h3>Helyszínek</h3><span class="muted">3 tábla · kapcsolódik: AccountLocations, Assets, Audits, People, Projects, Rooms, Shipments</span></div>
+      <p class="er-desc">Ország → város → iroda hierarchia. Minden irodához kötött adat (eszköz, ember, szoba, projekt) innen indul, és a jogosultságok is irodánként érvényesek.</p>
+      <div class="scroll-x er-canvas"><pre class="mermaid">erDiagram
+  Cities {
+    value Id PK
+    value CountryId FK
+  }
+  Countries {
+    value Id PK
+    value Code UK
+    value Name UK
+  }
+  Offices {
+    value Id PK
+    value CityId FK
+    value CountryId FK
+    value Code UK
+  }
+  Cities |o--o{ AccountLocations : "CityId · Cascade"
+  Countries |o--o{ AccountLocations : "CountryId · Cascade"
+  Offices |o--o{ AccountLocations : "OfficeId · Cascade"
+  Offices ||--o{ Assets : "OfficeId · Restrict"
+  Offices ||--o{ Audits : "OfficeId · Restrict"
+  Countries ||--o{ Cities : "CountryId · Restrict"
+  Cities ||--o{ Offices : "CityId · Restrict"
+  Countries ||--o{ Offices : "CountryId · Restrict"
+  Offices |o--o{ People : "OfficeId · Restrict"
+  Offices ||--o{ Projects : "OfficeId · Restrict"
+  Offices |o--o{ Projects : "ToOfficeId · Restrict"
+  Offices ||--o{ Rooms : "OfficeId · Restrict"
+  Offices |o--o{ Shipments : "FromOfficeId · Restrict"
+  Offices |o--o{ Shipments : "ToOfficeId · Restrict"</pre></div>
+    </section>
+    <section class="er-block" id="er-master" style="--dom: var(--d-master)">
+      <div class="er-head"><span class="dom-dot"></span><h3>Törzsadatok</h3><span class="muted">9 tábla · kapcsolódik: Assets, EquipmentTemplateItems, People, PrepLines, Projects, Demands, Replacements, ProjectShipItems</span></div>
+      <p class="er-desc">Listák, amelyekre a többi tábla hivatkozik: Service, Job Role, Work Mode, eszköztípus és -modell, képek, egyedi mezők.</p>
+      <div class="scroll-x er-canvas"><pre class="mermaid">erDiagram
+  AssetModels {
+    value Id PK
+    value AssetTypeId FK
+    value ImageId FK
+  }
+  AssetTypes {
+    value Id PK
+    value Key UK
+    value Name UK
+  }
+  CustomFields {
+    value Id PK
+    value SetId FK
+  }
+  CustomFieldSets {
+    value Id PK
+    value Name UK
+  }
+  CustomFieldSetTypes {
+    value SetId PK,FK
+    value AssetTypeId PK,FK
+  }
+  JobRoles {
+    value Id PK
+    value Name UK
+  }
+  Services {
+    value Id PK
+    value Name UK
+  }
+  Images {
+    value Id PK
+  }
+  WorkModes {
+    value Id PK
+    value Name UK
+  }
+  AssetTypes ||--o{ Assets : "AssetTypeId · Restrict"
+  AssetModels |o--o{ Assets : "ModelId · Restrict"
+  Services |o--o{ Assets : "ServiceId · SetNull"
+  AssetTypes ||--o{ AssetModels : "AssetTypeId · Restrict"
+  Images |o--o{ AssetModels : "ImageId · SetNull"
+  CustomFieldSets ||--o{ CustomFields : "SetId · Cascade"
+  AssetTypes ||--o{ CustomFieldSetTypes : "AssetTypeId · Cascade"
+  CustomFieldSets ||--o{ CustomFieldSetTypes : "SetId · Cascade"
+  AssetTypes ||--o{ EquipmentTemplateItems : "AssetTypeId · Restrict"
+  JobRoles |o--o{ People : "JobRoleId · SetNull"
+  Services |o--o{ People : "ServiceId · SetNull"
+  WorkModes |o--o{ People : "WorkModeId · Restrict"
+  AssetTypes |o--o{ PrepLines : "AssetTypeId · Restrict"
+  Services |o--o{ Projects : "TargetServiceId · SetNull"
+  AssetTypes ||--o{ Demands : "AssetTypeId · Restrict"
+  Services |o--o{ Replacements : "ServiceId · SetNull"
+  Services |o--o{ ProjectShipItems : "DestServiceId · SetNull"</pre></div>
+    </section>
+    <section class="er-block" id="er-assets" style="--dom: var(--d-assets)">
+      <div class="er-head"><span class="dom-dot"></span><h3>Eszközök</h3><span class="muted">5 tábla · kapcsolódik: AssetTypes, FloorObjects, People, AssetModels, Offices, Rooms, Services, DemandItems, Replacements, ProjectShipItems, ShipmentItems, SwapItems</span></div>
+      <p class="er-desc">Az eszköznyilvántartás magja: az eszközök, a cserék, a visszavárt eszközök és a fizikai leltárak.</p>
+      <div class="scroll-x er-canvas"><pre class="mermaid">erDiagram
+  Assets {
+    value Id PK
+    value AssetTypeId FK
+    value DeskId FK
+    value HolderPersonId FK
+    value ModelId FK
+    value OfficeId FK
+    value PlacementDeskId FK
+    value RoomId FK
+    value ServiceId FK
+    value Name UK
+    value Serial UK
+    value Tag UK
+  }
+  Audits {
+    value Id PK
+    value OfficeId FK
+    value RoomId FK
+  }
+  AuditLines {
+    value Id PK
+    value AuditId FK
+  }
+  Returns {
+    value Id PK
+    value AssetId FK
+    value PersonId FK
+  }
+  Swaps {
+    value Id PK
+  }
+  AssetTypes ||--o{ Assets : "AssetTypeId · Restrict"
+  FloorObjects |o--o{ Assets : "DeskId · SetNull"
+  People |o--o{ Assets : "HolderPersonId · Restrict"
+  AssetModels |o--o{ Assets : "ModelId · Restrict"
+  Offices ||--o{ Assets : "OfficeId · Restrict"
+  FloorObjects |o--o{ Assets : "PlacementDeskId · SetNull"
+  Rooms |o--o{ Assets : "RoomId · SetNull"
+  Services |o--o{ Assets : "ServiceId · SetNull"
+  Offices ||--o{ Audits : "OfficeId · Restrict"
+  Rooms |o--o{ Audits : "RoomId · SetNull"
+  Audits ||--o{ AuditLines : "AuditId · Cascade"
+  Assets ||--o{ DemandItems : "AssetId · Cascade"
+  Assets |o--o{ Replacements : "NewAssetId · SetNull"
+  Assets ||--o{ Replacements : "OldAssetId · Cascade"
+  Assets ||--o{ ProjectShipItems : "AssetId · Cascade"
+  Assets ||--o{ Returns : "AssetId · Cascade"
+  People ||--o{ Returns : "PersonId · Cascade"
+  Assets ||--o{ ShipmentItems : "AssetId · Restrict"
+  Assets |o--o{ SwapItems : "AssetId · SetNull"</pre></div>
+    </section>
+    <section class="er-block" id="er-people" style="--dom: var(--d-people)">
+      <div class="er-head"><span class="dom-dot"></span><h3>Emberek</h3><span class="muted">2 tábla · kapcsolódik: Accounts, Assets, Documents, FloorObjects, JobRoles, Offices, Services, WorkModes, PrepSetups, Projects, DemandItems, Participants, Replacements, Returns, Shipments</span></div>
+      <p class="er-desc">A dolgozók és a státuszváltásaikhoz tartozó ticketek.</p>
+      <div class="scroll-x er-canvas"><pre class="mermaid">erDiagram
+  People {
+    value Id PK
+    value JobRoleId FK
+    value OfficeId FK
+    value ServiceId FK
+    value WorkModeId FK
+  }
+  PersonTickets {
+    value Id PK
+    value PersonId FK
+  }
+  People |o--o{ Accounts : "PersonId · SetNull"
+  People |o--o{ Assets : "HolderPersonId · Restrict"
+  People |o--o{ Documents : "PersonId · SetNull"
+  People |o--o{ FloorObjects : "OwnerPersonId · SetNull"
+  JobRoles |o--o{ People : "JobRoleId · SetNull"
+  Offices |o--o{ People : "OfficeId · Restrict"
+  Services |o--o{ People : "ServiceId · SetNull"
+  WorkModes |o--o{ People : "WorkModeId · Restrict"
+  People ||--o{ PersonTickets : "PersonId · Cascade"
+  People |o--o{ PrepSetups : "PersonId · SetNull"
+  People |o--o{ Projects : "OwnerPersonId · SetNull"
+  People |o--o{ Projects : "ToPersonId · SetNull"
+  People |o--o{ DemandItems : "PersonId · SetNull"
+  People ||--o{ Participants : "PersonId · Cascade"
+  People |o--o{ Replacements : "PersonId · Cascade"
+  People ||--o{ Returns : "PersonId · Cascade"
+  People |o--o{ Shipments : "RecvPersonId · SetNull"
+  People |o--o{ Shipments : "SendPersonId · SetNull"
+  People |o--o{ Shipments : "ToPersonId · SetNull"</pre></div>
+    </section>
+    <section class="er-block" id="er-floor" style="--dom: var(--d-floor)">
+      <div class="er-head"><span class="dom-dot"></span><h3>Alaprajz</h3><span class="muted">3 tábla · kapcsolódik: Assets, Audits, People, PrepSetups, Projects, Offices, Shipments</span></div>
+      <p class="er-desc">Szobák, azok alaprajz-verziói (Draft / Ready) és az alaprajz elemei (íróasztal, rack, port…).</p>
+      <div class="scroll-x er-canvas"><pre class="mermaid">erDiagram
+  FloorObjects {
+    value Id PK
+    value LayoutId FK
+    value OwnerPersonId FK
+  }
+  Layouts {
+    value Id PK
+    value RoomId FK,UK
+  }
+  Rooms {
+    value Id PK
+    value OfficeId FK
+  }
+  FloorObjects |o--o{ Assets : "DeskId · SetNull"
+  FloorObjects |o--o{ Assets : "PlacementDeskId · SetNull"
+  Rooms |o--o{ Assets : "RoomId · SetNull"
+  Rooms |o--o{ Audits : "RoomId · SetNull"
+  Layouts ||--o{ FloorObjects : "LayoutId · Cascade"
+  People |o--o{ FloorObjects : "OwnerPersonId · SetNull"
+  Rooms ||--o{ Layouts : "RoomId · Cascade"
+  FloorObjects |o--o{ PrepSetups : "DeskId · SetNull"
+  Rooms |o--o{ Projects : "TargetRoomId · SetNull"
+  Offices ||--o{ Rooms : "OfficeId · Restrict"
+  Rooms |o--o{ Shipments : "ToRoomId · SetNull"</pre></div>
+    </section>
+    <section class="er-block" id="er-projects" style="--dom: var(--d-projects)">
+      <div class="er-head"><span class="dom-dot"></span><h3>Projektek és szállítás</h3><span class="muted">13 tábla · kapcsolódik: AssetTypes, FloorObjects, People, Offices, Accounts, Rooms, Services, Assets</span></div>
+      <p class="er-desc">Shipment, Equipment Preparation és Item Swap projektek, a régi General projektek elemei, a szállítmányok és a felszerelés-sablonok.</p>
+      <div class="scroll-x er-canvas"><pre class="mermaid">erDiagram
+  EquipmentTemplates {
+    value Id PK
+    value Name UK
+  }
+  EquipmentTemplateItems {
+    value Id PK
+    value AssetTypeId FK
+    value TemplateId FK
+  }
+  PrepLines {
+    value Id PK
+    value AssetTypeId FK
+    value SetupId FK
+  }
+  PrepSetups {
+    value Id PK
+    value DeskId FK
+    value PersonId FK
+    value ProjectId FK
+  }
+  Projects {
+    value Id PK
+    value OfficeId FK
+    value OwnerAccountId FK
+    value OwnerPersonId FK
+    value TargetRoomId FK
+    value TargetServiceId FK
+    value ToOfficeId FK
+    value ToPersonId FK
+  }
+  Demands {
+    value Id PK
+    value AssetTypeId FK
+    value ProjectId FK
+  }
+  DemandItems {
+    value Id PK
+    value AssetId FK
+    value DemandId FK
+    value PersonId FK
+  }
+  Participants {
+    value Id PK
+    value PersonId FK
+    value ProjectId FK
+    value TemplateId FK
+  }
+  Replacements {
+    value Id PK
+    value NewAssetId FK
+    value OldAssetId FK
+    value PersonId FK
+    value ProjectId FK
+    value ServiceId FK
+  }
+  ProjectShipItems {
+    value Id PK
+    value AssetId FK
+    value DestServiceId FK
+    value ProjectId FK
+  }
+  Shipments {
+    value Id PK
+    value FromOfficeId FK
+    value ProjectId FK
+    value RecvPersonId FK
+    value SendPersonId FK
+    value ToOfficeId FK
+    value ToPersonId FK
+    value ToRoomId FK
+  }
+  ShipmentItems {
+    value Id PK
+    value AssetId FK
+    value ShipmentId FK
+  }
+  SwapItems {
+    value Id PK
+    value AssetId FK
+    value ProjectId FK
+  }
+  AssetTypes ||--o{ EquipmentTemplateItems : "AssetTypeId · Restrict"
+  EquipmentTemplates ||--o{ EquipmentTemplateItems : "TemplateId · Cascade"
+  AssetTypes |o--o{ PrepLines : "AssetTypeId · Restrict"
+  PrepSetups ||--o{ PrepLines : "SetupId · Cascade"
+  FloorObjects |o--o{ PrepSetups : "DeskId · SetNull"
+  People |o--o{ PrepSetups : "PersonId · SetNull"
+  Projects ||--o{ PrepSetups : "ProjectId · Cascade"
+  Offices ||--o{ Projects : "OfficeId · Restrict"
+  Accounts |o--o{ Projects : "OwnerAccountId · SetNull"
+  People |o--o{ Projects : "OwnerPersonId · SetNull"
+  Rooms |o--o{ Projects : "TargetRoomId · SetNull"
+  Services |o--o{ Projects : "TargetServiceId · SetNull"
+  Offices |o--o{ Projects : "ToOfficeId · Restrict"
+  People |o--o{ Projects : "ToPersonId · SetNull"
+  AssetTypes ||--o{ Demands : "AssetTypeId · Restrict"
+  Projects ||--o{ Demands : "ProjectId · Cascade"
+  Assets ||--o{ DemandItems : "AssetId · Cascade"
+  Demands ||--o{ DemandItems : "DemandId · Cascade"
+  People |o--o{ DemandItems : "PersonId · SetNull"
+  People ||--o{ Participants : "PersonId · Cascade"
+  Projects ||--o{ Participants : "ProjectId · Cascade"
+  EquipmentTemplates |o--o{ Participants : "TemplateId · SetNull"
+  Assets |o--o{ Replacements : "NewAssetId · SetNull"
+  Assets ||--o{ Replacements : "OldAssetId · Cascade"
+  People |o--o{ Replacements : "PersonId · Cascade"
+  Projects ||--o{ Replacements : "ProjectId · Cascade"
+  Services |o--o{ Replacements : "ServiceId · SetNull"
+  Assets ||--o{ ProjectShipItems : "AssetId · Cascade"
+  Services |o--o{ ProjectShipItems : "DestServiceId · SetNull"
+  Projects ||--o{ ProjectShipItems : "ProjectId · Cascade"
+  Offices |o--o{ Shipments : "FromOfficeId · Restrict"
+  Projects |o--o{ Shipments : "ProjectId · SetNull"
+  People |o--o{ Shipments : "RecvPersonId · SetNull"
+  People |o--o{ Shipments : "SendPersonId · SetNull"
+  Offices |o--o{ Shipments : "ToOfficeId · Restrict"
+  People |o--o{ Shipments : "ToPersonId · SetNull"
+  Rooms |o--o{ Shipments : "ToRoomId · SetNull"
+  Assets ||--o{ ShipmentItems : "AssetId · Restrict"
+  Shipments ||--o{ ShipmentItems : "ShipmentId · Cascade"
+  Assets |o--o{ SwapItems : "AssetId · SetNull"
+  Projects ||--o{ SwapItems : "ProjectId · Cascade"</pre></div>
+    </section>
+    <section class="er-block" id="er-docs" style="--dom: var(--d-docs)">
+      <div class="er-head"><span class="dom-dot"></span><h3>Dokumentumok</h3><span class="muted">6 tábla · kapcsolódik: People</span></div>
+      <p class="er-desc">Handover / Return / Swap dokumentumok, kategóriáik, PDF-sablonjaik és a tárolt fájlok (PDF-ek, aláírt példányok).</p>
+      <div class="scroll-x er-canvas"><pre class="mermaid">erDiagram
+  Documents {
+    value Id PK
+    value CategoryId FK
+    value PersonId FK
+    value Number UK
+  }
+  DocumentCategories {
+    value Id PK
+    value ParentId FK
+  }
+  DocumentItems {
+    value Id PK
+    value DocumentId FK
+  }
+  DocumentTemplates {
+    value Id PK
+    value Name UK
+  }
+  DocumentTemplateVersions {
+    value Id PK
+    value TemplateId FK
+  }
+  Files {
+    value Id PK
+  }
+  DocumentCategories |o--o{ Documents : "CategoryId · SetNull"
+  People |o--o{ Documents : "PersonId · SetNull"
+  DocumentCategories |o--o{ DocumentCategories : "ParentId · Restrict"
+  Documents ||--o{ DocumentItems : "DocumentId · Cascade"
+  DocumentTemplates ||--o{ DocumentTemplateVersions : "TemplateId · Cascade"</pre></div>
+    </section>
+    <section class="er-block" id="er-security" style="--dom: var(--d-security)">
+      <div class="er-head"><span class="dom-dot"></span><h3>Fiókok és jogosultságok</h3><span class="muted">7 tábla · kapcsolódik: People, Cities, Countries, Offices, Projects</span></div>
+      <p class="er-desc">Bejelentkezési fiókok, szerepkörök és jogosultsági mátrix, irodánkénti hozzáférés, jóváhagyási szabályok és kérések, személyes beállítások.</p>
+      <div class="scroll-x er-canvas"><pre class="mermaid">erDiagram
+  Roles {
+    value Id PK
+    value Name UK
+  }
+  Accounts {
+    value Id PK
+    value PersonId FK
+    value RoleId FK
+    value Username UK
+  }
+  AccountApprovalRules {
+    value AccountId PK,FK
+    value Module PK
+    value Action PK
+  }
+  AccountLocations {
+    value Id PK
+    value AccountId FK
+    value CityId FK
+    value CountryId FK
+    value OfficeId FK
+    value RoleId FK
+  }
+  Preferences {
+    value AccountId PK,FK
+    value Key PK
+  }
+  ApprovalRequests {
+    value Id PK
+  }
+  RolePermissions {
+    value RoleId PK,FK
+    value Module PK
+    value Action PK
+  }
+  People |o--o{ Accounts : "PersonId · SetNull"
+  Roles ||--o{ Accounts : "RoleId · Restrict"
+  Accounts ||--o{ AccountApprovalRules : "AccountId · Cascade"
+  Accounts ||--o{ AccountLocations : "AccountId · Cascade"
+  Cities |o--o{ AccountLocations : "CityId · Cascade"
+  Countries |o--o{ AccountLocations : "CountryId · Cascade"
+  Offices |o--o{ AccountLocations : "OfficeId · Cascade"
+  Roles |o--o{ AccountLocations : "RoleId · Restrict"
+  Accounts ||--o{ Preferences : "AccountId · Cascade"
+  Accounts |o--o{ Projects : "OwnerAccountId · SetNull"
+  Roles ||--o{ RolePermissions : "RoleId · Cascade"</pre></div>
+    </section>
+    <section class="er-block" id="er-system" style="--dom: var(--d-system)">
+      <div class="er-head"><span class="dom-dot"></span><h3>Rendszer és beállítások</h3><span class="muted">5 tábla</span></div>
+      <p class="er-desc">Kulcs–érték beállítások (JSON), a napló (Log), riportok, Dashboard-kategóriák és címkesablonok.</p>
+      <div class="scroll-x er-canvas"><pre class="mermaid">erDiagram
+  Settings {
+    value Key PK
+  }
+  DashboardCategories {
+    value Id PK
+    value Name UK
+  }
+  LabelPresets {
+    value Id PK
+    value Name UK
+  }
+  Log {
+    value Id PK
+  }
+  Reports {
+    value Id PK
+  }</pre></div>
+    </section>
+    </div>
+  </section>
+
+  <section class="block" id="tablak">
+    <header><div><h2>Táblák</h2><p class="muted">Minden oszlop: típus, kötelezőség, kulcs, hivatkozás és törlési viselkedés, alapérték, felsorolt értékek, leírás. Kereshető táblára és oszlopra is.</p></div></header>
+    <div class="filterbar">
+      <input type="search" id="q" placeholder="Keresés: tábla vagy oszlop (pl. OfficeId, Serial, jsonb)" aria-label="Keresés táblákban és oszlopokban" autocomplete="off">
+      <div class="chips" id="dom-filter" role="group" aria-label="Terület szűrő"></div>
+      <button class="tool" id="cards-open">Mind kinyit</button><button class="tool" id="cards-close">Mind becsuk</button>
+    </div>
+    <div class="catalog" id="catalog"></div>
+  </section>
+
+  <section class="block" id="kapcsolatok">
+    <header><div><h2>Kapcsolatok (idegen kulcsok)</h2><p class="muted">Minden adatbázis-szintű kapcsolat: melyik oszlop melyik táblára mutat, kötelező-e, és mi történik a szülő törlésekor.</p></div>
+      <input type="search" id="q-rel" class="tool" placeholder="Szűrés…" aria-label="Kapcsolatok szűrése"></header>
+    <div class="panel rel-wrap scroll-x"><table class="grid" id="rel-table"></table></div>
+  </section>
+
+  <section class="block" id="logikai">
+    <header><div><h2>Logikai hivatkozások (idegen kulcs nélkül)</h2>
+      <p class="muted">Ezek az oszlopok más táblák sorait azonosítják, de szándékosan nincs rajtuk adatbázis-kényszer: a napló és a dokumentumok a törölt rekordok után is megmaradnak, a listák (<code>[]</code>) pedig több azonosítót tárolnak egy oszlopban. Az alkalmazás ellenőrzi őket.</p></div></header>
+    <div class="panel rel-wrap scroll-x"><table class="grid" id="soft-table"></table></div>
+  </section>
+
+  <section class="block" id="json">
+    <header><div><h2>JSON-tárolók</h2>
+      <p class="muted">A beállítások nem külön táblákban vannak: a <code>Settings</code> tábla kulcs–JSON párokat tárol (globális), a <code>Preferences</code> tábla fiókonként ugyanígy (személyes). Ezért egy új beállítás nem igényel migrációt.</p></div></header>
+    <div class="cols3">
+      <div class="panel json-wrap scroll-x"><table class="grid" id="settings-table"></table></div>
+      <div class="panel json-wrap scroll-x"><table class="grid" id="prefs-table"></table></div>
+    </div>
+    <div class="panel json-wrap scroll-x"><table class="grid" id="jsoncols-table"></table></div>
+  </section>
+
+  <section class="block" id="migraciok">
+    <header><div><h2>Migrációk</h2><p class="muted">Az adatbázis-séma története időrendben. Fejlesztői módban induláskor automatikusan lefutnak; éles szerveren a <code>publish\migrate.sql</code> futtatja őket.</p></div></header>
+    <div class="panel json-wrap scroll-x"><table class="grid" id="mig-table"></table></div>
+  </section>
+
+  <footer>Forrás: <code>backend/TcItam.Api/Data/Migrations/AppDbContextModelSnapshot.cs</code>, <code>Domain/*.cs</code>, <code>Data/AppDbContext.cs</code>. Szekvencia: <span id="seqs"></span>.</footer>
+</main>
+
+<script type="application/json" id="db-data">{"version":"0.19.0","generated":"2026-12-03","domains":[{"key":"loc","name":"Helyszínek","desc":"Ország → város → iroda hierarchia. Minden irodához kötött adat (eszköz, ember, szoba, projekt) innen indul, és a jogosultságok is irodánként érvényesek."},{"key":"master","name":"Törzsadatok","desc":"Listák, amelyekre a többi tábla hivatkozik: Service, Job Role, Work Mode, eszköztípus és -modell, képek, egyedi mezők."},{"key":"assets","name":"Eszközök","desc":"Az eszköznyilvántartás magja: az eszközök, a cserék, a visszavárt eszközök és a fizikai leltárak."},{"key":"people","name":"Emberek","desc":"A dolgozók és a státuszváltásaikhoz tartozó ticketek."},{"key":"floor","name":"Alaprajz","desc":"Szobák, azok alaprajz-verziói (Draft / Ready) és az alaprajz elemei (íróasztal, rack, port…)."},{"key":"projects","name":"Projektek és szállítás","desc":"Shipment, Equipment Preparation és Item Swap projektek, a régi General projektek elemei, a szállítmányok és a felszerelés-sablonok."},{"key":"docs","name":"Dokumentumok","desc":"Handover / Return / Swap dokumentumok, kategóriáik, PDF-sablonjaik és a tárolt fájlok (PDF-ek, aláírt példányok)."},{"key":"security","name":"Fiókok és jogosultságok","desc":"Bejelentkezési fiókok, szerepkörök és jogosultsági mátrix, irodánkénti hozzáférés, jóváhagyási szabályok és kérések, személyes beállítások."},{"key":"system","name":"Rendszer és beállítások","desc":"Kulcs–érték beállítások (JSON), a napló (Log), riportok, Dashboard-kategóriák és címkesablonok."}],"tables":[{"t":"Roles","c":"AccessRole","d":"security","s":"Szerepkörök (Superadmin, Admin, Team Leader, Viewer és egyediek) szinttel.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Builtin","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"BuiltinRole","ev":["None","Superadmin","Admin","TeamLeader","Viewer"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Level","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["Name"],"u":true,"f":null}],"fks":[]},{"t":"Accounts","c":"Account","d":"security","s":"Bejelentkezési fiókok: jelszó-hash, szerepkör, zárolás, kapcsolt személy, SecurityStamp (változáskor a régi munkamenetek érvénytelenek).","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"DisplayName","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Email","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Enabled","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"FailedLogins","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"LastLoginAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"LockedUntil","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"MustChangePassword","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PasswordHash","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"RoleId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Roles","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SecurityStamp","ty":"uuid","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Username","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["PersonId"],"u":false,"f":null},{"c":["RoleId"],"u":false,"f":null},{"c":["Username"],"u":true,"f":null}],"fks":[{"c":["PersonId"],"to":"People","od":"SetNull","req":false,"nav":"Person"},{"c":["RoleId"],"to":"Roles","od":"Restrict","req":true,"nav":"Role"}]},{"t":"AccountApprovalRules","c":"AccountApprovalRule","d":"security","s":"Fiókonkénti kivételek: egy adott művelet jóváhagyást igényel-e.","en":"","pk":["AccountId","Module","Action"],"cols":[{"n":"AccountId","ty":"integer","nn":true,"pk":true,"id":false,"ml":null,"fk":"Accounts","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Module","ty":"character varying(40)","nn":false,"pk":true,"id":false,"ml":40,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Action","ty":"character varying(40)","nn":false,"pk":true,"id":false,"ml":40,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Mode","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"ApprovalMode","ev":["RequireApproval","NoApproval"],"doc":"","def":null,"arr":false,"cc":false}],"idx":[],"fks":[{"c":["AccountId"],"to":"Accounts","od":"Cascade","req":true,"nav":null}]},{"t":"AccountLocations","c":"AccountLocation","d":"security","s":"Fiókonkénti hozzáférés országra / városra / irodára: No access, View only, Account role vagy egy konkrét szerepkör.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Access","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"LocationAccess","ev":["Inherit","NoAccess","ViewOnly","AccountRole","given in RoleId.</summary>\n    SpecificRole = 4"],"doc":"","def":null,"arr":false,"cc":false},{"n":"AccountId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Accounts","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CityId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Cities","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CountryId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Countries","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OfficeId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Offices","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"RoleId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Roles","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["CityId"],"u":false,"f":null},{"c":["CountryId"],"u":false,"f":null},{"c":["OfficeId"],"u":false,"f":null},{"c":["RoleId"],"u":false,"f":null},{"c":["AccountId","CountryId","CityId","OfficeId"],"u":true,"f":null}],"fks":[{"c":["AccountId"],"to":"Accounts","od":"Cascade","req":true,"nav":null},{"c":["CityId"],"to":"Cities","od":"Cascade","req":false,"nav":null},{"c":["CountryId"],"to":"Countries","od":"Cascade","req":false,"nav":null},{"c":["OfficeId"],"to":"Offices","od":"Cascade","req":false,"nav":null},{"c":["RoleId"],"to":"Roles","od":"Restrict","req":false,"nav":null}]},{"t":"Preferences","c":"AccountPreference","d":"security","s":"Fiókonkénti személyes beállítások JSON-ként (lista-nézetek, Dashboard, téma, tipográfia…).","en":"Per-account UI preferences (Customize View, saved views), stored as JSON.","pk":["AccountId","Key"],"cols":[{"n":"AccountId","ty":"integer","nn":true,"pk":true,"id":false,"ml":null,"fk":"Accounts","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Key","ty":"character varying(100)","nn":false,"pk":true,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Json","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[],"fks":[{"c":["AccountId"],"to":"Accounts","od":"Cascade","req":true,"nav":null}]},{"t":"Settings","c":"AppSetting","d":"system","s":"Globális kulcs–érték beállítások JSON-ként (lásd a „JSON-tárolók” részt).","en":"Key/value settings stored as JSON (General, Branding, ...).","pk":["Key"],"cols":[{"n":"Key","ty":"text","nn":false,"pk":true,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Json","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[],"fks":[]},{"t":"ApprovalRequests","c":"ApprovalRequest","d":"security","s":"Jóváhagyásra váró / döntött kérések; a teljes HTTP-kérés eltárolva a későbbi végrehajtáshoz. Lezárt projekt szállítási adatai innen is törlődnek.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Action","ty":"character varying(40)","nn":true,"pk":false,"id":false,"ml":40,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Body","ty":"bytea","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ContentType","ty":"character varying(100)","nn":false,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"DecidedAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"DecidedBy","ty":"character varying(100)","nn":false,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"DecisionNote","ty":"character varying(500)","nn":false,"pk":false,"id":false,"ml":500,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Endpoint","ty":"character varying(300)","nn":true,"pk":false,"id":false,"ml":300,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Method","ty":"character varying(10)","nn":true,"pk":false,"id":false,"ml":10,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Module","ty":"character varying(40)","nn":true,"pk":false,"id":false,"ml":40,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OfficeId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Path","ty":"character varying(300)","nn":true,"pk":false,"id":false,"ml":300,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Query","ty":"character varying(1000)","nn":true,"pk":false,"id":false,"ml":1000,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"RequesterAccountId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"RequesterName","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"RequesterNote","ty":"character varying(500)","nn":false,"pk":false,"id":false,"ml":500,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ResultMessage","ty":"character varying(500)","nn":false,"pk":false,"id":false,"ml":500,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ResultStatus","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"RouteValues","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Status","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"ApprovalStatus","ev":["Pending","Approved","Rejected","Cancelled","Failed"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Summary","ty":"character varying(500)","nn":true,"pk":false,"id":false,"ml":500,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["RequesterAccountId"],"u":false,"f":null},{"c":["Status"],"u":false,"f":null}],"fks":[]},{"t":"Assets","c":"Asset","d":"assets","s":"Eszközök: azonosító (Tag), sorozatszám, típus, modell, státusz, garancia. A helyét a HolderKind adja (Storage, Person, Site, Room, Desk, Transit), a hozzá tartozó mezővel (HolderPersonId, RoomId, DeskId). Version: PostgreSQL xmin sorverzió az egyidejű mentések ellen.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Arrived","ty":"date","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetTypeId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"AssetTypes","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssignedAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CustomValues","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"DeskId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"FloorObjects","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"HolderKind","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"HolderKind","ev":["Storage","Person","not placed in a room yet.</summary>\n    Site","Room","Desk","Transit"],"doc":"","def":null,"arr":false,"cc":false},{"n":"HolderPersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"LegacyTag","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ModelId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"AssetModels","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OfficeId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Offices","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OrderNo","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PlacementDeskId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"FloorObjects","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PurchaseDate","ty":"date","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ReturnedAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"RoomId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Rooms","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Serial","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ServiceId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Services","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Status","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"AssetStatus","ev":["Working","Faulty","Missing","InRepair","Lost","Retired"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Supplier","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Tag","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Version","ty":"xid","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":true},{"n":"WarrantyUntil","ty":"date","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetTypeId"],"u":false,"f":null},{"c":["DeskId"],"u":false,"f":null},{"c":["HolderPersonId"],"u":false,"f":null},{"c":["ModelId"],"u":false,"f":null},{"c":["Name"],"u":true,"f":"\"Name\" IS NOT NULL"},{"c":["OfficeId"],"u":false,"f":null},{"c":["PlacementDeskId"],"u":false,"f":null},{"c":["RoomId"],"u":false,"f":null},{"c":["Serial"],"u":true,"f":"\"Serial\" IS NOT NULL"},{"c":["ServiceId"],"u":false,"f":null},{"c":["Tag"],"u":true,"f":null}],"fks":[{"c":["AssetTypeId"],"to":"AssetTypes","od":"Restrict","req":true,"nav":"AssetType"},{"c":["DeskId"],"to":"FloorObjects","od":"SetNull","req":false,"nav":"Desk"},{"c":["HolderPersonId"],"to":"People","od":"Restrict","req":false,"nav":"HolderPerson"},{"c":["ModelId"],"to":"AssetModels","od":"Restrict","req":false,"nav":"Model"},{"c":["OfficeId"],"to":"Offices","od":"Restrict","req":true,"nav":"Office"},{"c":["PlacementDeskId"],"to":"FloorObjects","od":"SetNull","req":false,"nav":"PlacementDesk"},{"c":["RoomId"],"to":"Rooms","od":"SetNull","req":false,"nav":"Room"},{"c":["ServiceId"],"to":"Services","od":"SetNull","req":false,"nav":"Service"}]},{"t":"Audits","c":"AssetAudit","d":"assets","s":"Fizikai leltárak (Physical Asset Audit) irodára vagy szobára, állapottal (Open / Closed).","en":"Physical Asset Audit (UPDATE 3.1): an inventory count of an office or a room.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ClosedAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ClosedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"character varying(150)","nn":true,"pk":false,"id":false,"ml":150,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OfficeId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Offices","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"RoomId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Rooms","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"State","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"AuditState","ev":["Open","Closed"],"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["OfficeId"],"u":false,"f":null},{"c":["RoomId"],"u":false,"f":null}],"fks":[{"c":["OfficeId"],"to":"Offices","od":"Restrict","req":true,"nav":"Office"},{"c":["RoomId"],"to":"Rooms","od":"SetNull","req":false,"nav":"Room"}]},{"t":"AssetModels","c":"AssetModel","d":"master","s":"Modellek típusonként, gyártóval (Manufacturer) és opcionális képpel.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetTypeId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"AssetTypes","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ImageId","ty":"uuid","nn":false,"pk":false,"id":false,"ml":null,"fk":"Images","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Manufacturer","ty":"character varying(100)","nn":false,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["ImageId"],"u":false,"f":null},{"c":["AssetTypeId","Name"],"u":true,"f":null}],"fks":[{"c":["AssetTypeId"],"to":"AssetTypes","od":"Restrict","req":true,"nav":"AssetType"},{"c":["ImageId"],"to":"Images","od":"SetNull","req":false,"nav":null}]},{"t":"AssetTypes","c":"AssetType","d":"master","s":"Eszköztípusok (Computer, Monitor, Phone…): ikon, szín, névszabály, a részletek oldal mezőinek sorrendje / elrejtése / saját neve.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Color","ty":"character varying(7)","nn":false,"pk":false,"id":false,"ml":7,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"DetailLabels","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":"'{}'::jsonb","arr":false,"cc":false},{"n":"DetailOrder","ty":"text[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":"'{}'::text[]","arr":true,"cc":false},{"n":"HiddenDetails","ty":"text[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"Icon","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Key","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"NameRequired","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"NameRule","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"AssetNameRule","ev":["Model","Custom"],"doc":"","def":null,"arr":false,"cc":false},{"n":"System","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["Key"],"u":true,"f":null},{"c":["Name"],"u":true,"f":null}],"fks":[]},{"t":"AuditLines","c":"AuditLine","d":"assets","s":"Egy leltár sorai: várt eszközök és a talált / hiányzó / plusz eredmény. Az eszköz adatai másolatként vannak benne.","en":"One asset in an audit: expected ones come from the snapshot at the start, others are added when scanned.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AuditId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Audits","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CheckedAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CheckedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Expected","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ExpectedPlace","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Result","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"AuditResult","ev":["Pending","Found","Missing","WrongPlace","Unexpected"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Serial","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Tag","ty":"character varying(40)","nn":true,"pk":false,"id":false,"ml":40,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AuditId","AssetId"],"u":false,"f":null}],"fks":[{"c":["AuditId"],"to":"Audits","od":"Cascade","req":true,"nav":"Audit"}]},{"t":"Cities","c":"City","d":"loc","s":"Városok, mindegyik egy országhoz tartozik.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CountryId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Countries","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["CountryId","Name"],"u":true,"f":null}],"fks":[{"c":["CountryId"],"to":"Countries","od":"Restrict","req":true,"nav":"Country"}]},{"t":"Countries","c":"Country","d":"loc","s":"Országok (kód + név). Városok és irodák felett álló legfelső szint; jogosultság országra is adható.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Code","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["Code"],"u":true,"f":null},{"c":["Name"],"u":true,"f":null}],"fks":[]},{"t":"CustomFields","c":"CustomField","d":"master","s":"Egyedi mezők (szöveg, szám, dátum, lista…). Az értékek az Assets / People CustomValues jsonb oszlopában vannak.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Active","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Kind","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"CustomFieldKind","ev":["Text","Number","Date","Bool","Select"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Options","ty":"text[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"Order","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Required","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SetId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"CustomFieldSets","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["SetId"],"u":false,"f":null}],"fks":[{"c":["SetId"],"to":"CustomFieldSets","od":"Cascade","req":true,"nav":null}]},{"t":"CustomFieldSets","c":"CustomFieldSet","d":"master","s":"Egyedi mezőcsoportok (fieldset), Asset vagy Person hatókörrel.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Scope","ty":"character varying(10)","nn":true,"pk":false,"id":false,"ml":10,"fk":null,"od":null,"en":"FieldScope","ev":["Asset","Person"],"doc":"","def":"\"Asset\"","arr":false,"cc":false}],"idx":[{"c":["Name"],"u":true,"f":null}],"fks":[]},{"t":"CustomFieldSetTypes","c":"CustomFieldSetType","d":"master","s":"Kapcsolótábla: melyik fieldset melyik eszköztípushoz tartozik (több-a-többhöz).","en":"","pk":["SetId","AssetTypeId"],"cols":[{"n":"SetId","ty":"integer","nn":true,"pk":true,"id":false,"ml":null,"fk":"CustomFieldSets","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetTypeId","ty":"integer","nn":true,"pk":true,"id":false,"ml":null,"fk":"AssetTypes","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetTypeId"],"u":false,"f":null}],"fks":[{"c":["AssetTypeId"],"to":"AssetTypes","od":"Cascade","req":true,"nav":null},{"c":["SetId"],"to":"CustomFieldSets","od":"Cascade","req":true,"nav":null}]},{"t":"DashboardCategories","c":"DashboardCategory","d":"system","s":"Dashboard-kategóriák: elnevezett eszközszűrő (Filter jsonb), csempe / diagramszint / Assets-szűrő; szerepkör-láthatóság (RoleIds).","en":"Phase 3: a custom Dashboard category: a named set of assets given by filter conditions (e.g. \"Spare laptops\" = Computer, Storage, Working). The same definition is used by the tiles, the charts and the Assets list (?cats=id), so the numbers always match.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Filter","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Icon","ty":"character varying(40)","nn":false,"pk":false,"id":false,"ml":40,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"character varying(60)","nn":true,"pk":false,"id":false,"ml":60,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Order","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"RoleIds","ty":"integer[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"UpdatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"UpdatedBy","ty":"character varying(100)","nn":false,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["Name"],"u":true,"f":null}],"fks":[]},{"t":"Documents","c":"Document","d":"docs","s":"Dokumentumok (HO / RT / SW-évszám-sorszám). A személy és az eszközök adatai másolatként vannak benne, így törlés után is olvasható. KeepUntil: a retention szerinti törlési dátum.","en":"Handover (HO), Return (RT) or Swap (SW) document, numbered like HO-2026-0001.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CategoryId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"DocumentCategories","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Date","ty":"date","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"EsignEnvelopeId","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"EsignProvider","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"EsignStatus","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"HandledBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"KeepUntil","ty":"date","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Kind","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"DocumentKind","ev":["Handover","Return","Swap"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Number","ty":"character varying(30)","nn":true,"pk":false,"id":false,"ml":30,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OfficeId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PdfFileId","ty":"uuid","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonName","ty":"character varying(200)","nn":true,"pk":false,"id":false,"ml":200,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonOffice","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonService","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ProjectId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SignedAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SignedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SignedFileId","ty":"uuid","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Status","ty":"character varying(30)","nn":true,"pk":false,"id":false,"ml":30,"fk":null,"od":null,"en":"DocumentStatus","ev":["AwaitingSignature","Signed"],"doc":"","def":null,"arr":false,"cc":false},{"n":"TemplateName","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"TemplateVersionId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Ticket","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["CategoryId"],"u":false,"f":null},{"c":["Number"],"u":true,"f":null},{"c":["PersonId"],"u":false,"f":null}],"fks":[{"c":["CategoryId"],"to":"DocumentCategories","od":"SetNull","req":false,"nav":"Category"},{"c":["PersonId"],"to":"People","od":"SetNull","req":false,"nav":"Person"}]},{"t":"DocumentCategories","c":"DocumentCategory","d":"docs","s":"Dokumentumkategóriák fában (ParentId). A három alapkategória: Handover, Return, Swap.","en":"Categories with hierarchy (e.g. Handover › Onboarding). The three kinds have a built-in top category each.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Order","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ParentId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"DocumentCategories","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["ParentId"],"u":false,"f":null}],"fks":[{"c":["ParentId"],"to":"DocumentCategories","od":"Restrict","req":false,"nav":"Parent"}]},{"t":"DocumentItems","c":"DocumentItem","d":"docs","s":"A dokumentum eszközei (Out / In) másolt adatokkal.","en":"An asset on a document, copied at creation (tag, name, serial…).","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"DocumentId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Documents","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Model","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Role","ty":"character varying(10)","nn":true,"pk":false,"id":false,"ml":10,"fk":null,"od":null,"en":"DocumentItemRole","ev":["Out","In"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Serial","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Tag","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"TypeName","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetId"],"u":false,"f":null},{"c":["DocumentId"],"u":false,"f":null}],"fks":[{"c":["DocumentId"],"to":"Documents","od":"Cascade","req":true,"nav":"Document"}]},{"t":"DocumentTemplates","c":"DocumentTemplate","d":"docs","s":"PDF-sablonok (a mezők elhelyezése a feltöltött PDF-en), dokumentumtípusonként.","en":"A PDF (or page image) template with placed fields. Uploading a new file makes a new version; old documents keep theirs.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Active","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CurrentVersion","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Description","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Kind","ty":"character varying(20)","nn":false,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"DocumentKind","ev":["Handover","Return","Swap"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["Name"],"u":true,"f":null}],"fks":[]},{"t":"DocumentTemplateVersions","c":"DocumentTemplateVersion","d":"docs","s":"Sablonverziók: új feltöltés vagy mezőmódosítás új verziót hoz létre; a régi dokumentumok a sajátjukat tartják.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Fields","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"FileId","ty":"uuid","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Pages","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"TemplateId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"DocumentTemplates","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Version","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["TemplateId","Version"],"u":true,"f":null}],"fks":[{"c":["TemplateId"],"to":"DocumentTemplates","od":"Cascade","req":true,"nav":"Template"}]},{"t":"EquipmentTemplates","c":"EquipmentTemplate","d":"projects","s":"Felszerelés-sablonok (pl. „Customer Support desk”): Service-ek (ServiceIds), kiegészítők darabszámmal, People / Office használat.","en":"Equipment template (Settings › Project Settings): what one person of a Service usually gets, e.g. \"Customer Support desk\": 1 computer, 1 webcam monitor, 1 monitor, 1 headset + HDMI, LAN cable… Chosen for a project participant (by default the one of the person's Service).","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Accessories","ty":"text[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"AccessoryCounts","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":"'{}'::jsonb","arr":false,"cc":false},{"n":"Active","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PrepFor","ty":"character varying(10)","nn":false,"pk":false,"id":false,"ml":10,"fk":null,"od":null,"en":"PrepTarget","ev":["People","Office"],"doc":"","def":null,"arr":false,"cc":false},{"n":"ServiceIds","ty":"integer[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false}],"idx":[{"c":["Name"],"u":true,"f":null}],"fks":[]},{"t":"EquipmentTemplateItems","c":"EquipmentTemplateItem","d":"projects","s":"Egy sablon eszköztételei: típus, megengedett modellek, címke, darabszám.","en":"A required asset of a template: type, optionally limited to some models (\"webcam monitor\"), and a quantity.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetTypeId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"AssetTypes","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Label","ty":"character varying(100)","nn":false,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ModelIds","ty":"integer[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"Order","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Quantity","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"TemplateId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"EquipmentTemplates","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetTypeId"],"u":false,"f":null},{"c":["TemplateId"],"u":false,"f":null}],"fks":[{"c":["AssetTypeId"],"to":"AssetTypes","od":"Restrict","req":true,"nav":"AssetType"},{"c":["TemplateId"],"to":"EquipmentTemplates","od":"Cascade","req":true,"nav":"Template"}]},{"t":"FloorObjects","c":"FloorObject","d":"floor","s":"Az alaprajz elemei: íróasztal, rack, ajtó, port… pozícióval, mérettel; az íróasztalnak lehet saját tulajdonosa (OwnerPersonId).","en":"An object on a floorplan. Desks and racks can hold assets; doors, access points and cameras are markers.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"H","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Kind","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"FloorObjectKind","ev":["Desk","Rack","Door","AccessPoint","Cctv"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Label","ty":"character varying(60)","nn":true,"pk":false,"id":false,"ml":60,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"LayoutId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Layouts","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OwnerPersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Port","ty":"character varying(60)","nn":false,"pk":false,"id":false,"ml":60,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Rotation","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Shared","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SharedNote","ty":"character varying(200)","nn":false,"pk":false,"id":false,"ml":200,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"W","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"X","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Y","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["LayoutId"],"u":false,"f":null},{"c":["OwnerPersonId"],"u":false,"f":null}],"fks":[{"c":["LayoutId"],"to":"Layouts","od":"Cascade","req":true,"nav":"Layout"},{"c":["OwnerPersonId"],"to":"People","od":"SetNull","req":false,"nav":"OwnerPerson"}]},{"t":"JobRoles","c":"JobRole","d":"master","s":"Munkakörök (Job Role).","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["Name"],"u":true,"f":null}],"fks":[]},{"t":"LabelPresets","c":"LabelPreset","d":"system","s":"Címkenyomtatási sablonok (lapméret, címkeméret, rácsozás, mezők, QR).","en":"A label sheet and what is printed on each label. Sizes in mm. Default: Avery L4732REV (80 labels, 5 × 16).","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Builtin","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Cols","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Fields","ty":"text[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"FontSize","ty":"double precision","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"LabelH","ty":"double precision","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"LabelW","ty":"double precision","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Left","ty":"double precision","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Logo","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OffsetX","ty":"double precision","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OffsetY","ty":"double precision","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PageH","ty":"double precision","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PageW","ty":"double precision","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PitchX","ty":"double precision","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PitchY","ty":"double precision","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Qr","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"QrMode","ev":["None","Link","Serial","Tag"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Rows","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Top","ty":"double precision","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["Name"],"u":true,"f":null}],"fks":[]},{"t":"Log","c":"LogEntry","d":"system","s":"A teljes napló. Szándékosan idegen kulcs nélkül: törölt eszköz / személy / projekt története is megmarad; OfficeId a láthatósághoz. A retention szabályok törlik a lejártakat.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"bigint","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"By","ty":"character varying(100)","nn":false,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Category","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"LogCategory","ev":["Created","Updated","Moved","Checkout","Returned","Status","Config","Project"],"doc":"","def":null,"arr":false,"cc":false},{"n":"From","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OfficeId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ProjectId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Text","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Ticket","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"To","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Ts","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetId"],"u":false,"f":null},{"c":["OfficeId"],"u":false,"f":null},{"c":["PersonId"],"u":false,"f":null},{"c":["ProjectId"],"u":false,"f":null},{"c":["Ts"],"u":false,"f":null}],"fks":[]},{"t":"Offices","c":"Office","d":"loc","s":"Irodák (név, kód, cím). Szinte minden üzleti adat irodához kötött; a fiókok jogai is irodánként dőlnek el.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Address","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CityId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Cities","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Code","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CountryId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Countries","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["CityId"],"u":false,"f":null},{"c":["Code"],"u":true,"f":null},{"c":["CountryId"],"u":false,"f":null}],"fks":[{"c":["CityId"],"to":"Cities","od":"Restrict","req":true,"nav":"City"},{"c":["CountryId"],"to":"Countries","od":"Restrict","req":true,"nav":"Country"}]},{"t":"Layouts","c":"OfficeLayout","d":"floor","s":"Egy szoba alaprajz-verziói. Szobánként egy Ready (élő) alaprajz lehet, ezt egy feltételes egyedi index biztosítja.","en":"Office Layout (UPDATE 3): a version of a room's floorplan. Can be copied, imported and swapped in.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"RoomId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Rooms","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"State","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"LayoutState","ev":["Plan","Ready"],"doc":"","def":null,"arr":false,"cc":false},{"n":"UpdatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"UpdatedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Version","ty":"xid","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":true}],"idx":[{"c":["RoomId"],"u":true,"f":"\"State\" = 'Ready'"}],"fks":[{"c":["RoomId"],"to":"Rooms","od":"Cascade","req":true,"nav":"Room"}]},{"t":"People","c":"Person","d":"people","s":"Dolgozók: iroda, Service, Job Role, Work Mode, státusz (Active / Suspended / Leaver) a felfüggesztés és a kilépés dátumaival, egyedi mezőkkel.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CustomValues","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":"'{}'::jsonb","arr":false,"cc":false},{"n":"Email","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"EndDate","ty":"date","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Isd","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"JobRoleId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"JobRoles","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OfficeId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Offices","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ServiceId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Services","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Status","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"PersonStatus","ev":["Active","Suspended","Leaver"],"doc":"","def":null,"arr":false,"cc":false},{"n":"SuspensionEnd","ty":"date","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SuspensionStart","ty":"date","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"WorkModeId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"WorkModes","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["Email"],"u":false,"f":null},{"c":["JobRoleId"],"u":false,"f":null},{"c":["OfficeId"],"u":false,"f":null},{"c":["ServiceId"],"u":false,"f":null},{"c":["WorkModeId"],"u":false,"f":null}],"fks":[{"c":["JobRoleId"],"to":"JobRoles","od":"SetNull","req":false,"nav":"JobRole"},{"c":["OfficeId"],"to":"Offices","od":"Restrict","req":false,"nav":"Office"},{"c":["ServiceId"],"to":"Services","od":"SetNull","req":false,"nav":"Service"},{"c":["WorkModeId"],"to":"WorkModes","od":"Restrict","req":false,"nav":"WorkMode"}]},{"t":"PersonTickets","c":"PersonTicket","d":"people","s":"Ticket-számok a státuszváltásokhoz (pl. kilépés), ki és mikor rögzítette.","en":"A ticket recorded on a person (Ticket / User Status dialog). Removing it keeps the status and the log.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"By","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"No","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"People","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"StatusFrom","ty":"character varying(20)","nn":false,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"PersonStatus","ev":["Active","Suspended","Leaver"],"doc":"","def":null,"arr":false,"cc":false},{"n":"StatusTo","ty":"character varying(20)","nn":false,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"PersonStatus","ev":["Active","Suspended","Leaver"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Ts","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["PersonId"],"u":false,"f":null}],"fks":[{"c":["PersonId"],"to":"People","od":"Cascade","req":true,"nav":null}]},{"t":"PrepLines","c":"PrepLine","d":"projects","s":"Egy előkészítési sor tételei: eszköz (típus × darab, kiválasztott AssetIds) vagy kiegészítő; Locked = sablonból jött, nem módosítható.","en":"A needed item of a setup: N assets of a type (chosen one by one while preparing), or an accessory (cable, mouse…) that is only counted and ticked, without an Asset record.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetIds","ty":"integer[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"AssetTypeId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"AssetTypes","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Done","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Kind","ty":"character varying(10)","nn":true,"pk":false,"id":false,"ml":10,"fk":null,"od":null,"en":"PrepLineKind","ev":["Asset","Accessory"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Label","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Locked","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Order","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Quantity","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SetupId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"PrepSetups","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetTypeId"],"u":false,"f":null},{"c":["SetupId"],"u":false,"f":null}],"fks":[{"c":["AssetTypeId"],"to":"AssetTypes","od":"Restrict","req":false,"nav":"AssetType"},{"c":["SetupId"],"to":"PrepSetups","od":"Cascade","req":true,"nav":"Setup"}]},{"t":"PrepSetups","c":"PrepSetup","d":"projects","s":"Equipment Preparation sorai (New Joiner / Setup): tag (Member) vagy íróasztal; TemplateName: melyik sablonból jött.","en":"One row of an Equipment Preparation project: a \"New Joiner\" (People) or a \"Setup\" (Office). The Member (person) may be chosen later: until then it is N/A. The equipment list is kept when the Member is chosen.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"DeskId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"FloorObjects","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Label","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"character varying(500)","nn":false,"pk":false,"id":false,"ml":500,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Order","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ProjectId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Projects","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"TemplateName","ty":"character varying(100)","nn":false,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["DeskId"],"u":false,"f":null},{"c":["PersonId"],"u":false,"f":null},{"c":["ProjectId"],"u":false,"f":null}],"fks":[{"c":["DeskId"],"to":"FloorObjects","od":"SetNull","req":false,"nav":"Desk"},{"c":["PersonId"],"to":"People","od":"SetNull","req":false,"nav":"Person"},{"c":["ProjectId"],"to":"Projects","od":"Cascade","req":true,"nav":"Project"}]},{"t":"Projects","c":"Project","d":"projects","s":"Projektek. Kind: Shipment / Preparation / ItemSwap (vagy a régi General). Status, Office, Owner (fiók), cél (ToOffice / ToPerson / TargetService). A Ship* mezők ideiglenes személyes adatok: lezáráskor törlődnek.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Accessories","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AccessoryNeeds","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Activities","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":"ProjectActivity","ev":["None","Shipment","Preparation","Assignment","Replacement"],"doc":"","def":null,"arr":false,"cc":false},{"n":"CompletedAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CompletedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Kind","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"ProjectKind","ev":["General","Shipment","Preparation","ItemSwap"],"doc":"","def":"\"General\"","arr":false,"cc":false},{"n":"Name","ty":"character varying(150)","nn":true,"pk":false,"id":false,"ml":150,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OfficeId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Offices","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OfficeIds","ty":"integer[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"Owner","ty":"character varying(150)","nn":false,"pk":false,"id":false,"ml":150,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OwnerAccountId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Accounts","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OwnerPersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PickupDate","ty":"date","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PrepFor","ty":"character varying(10)","nn":false,"pk":false,"id":false,"ml":10,"fk":null,"od":null,"en":"PrepTarget","ev":["People","Office"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Result","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SentAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SentBy","ty":"character varying(100)","nn":false,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ShipAddress","ty":"character varying(500)","nn":false,"pk":false,"id":false,"ml":500,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ShipEmail","ty":"character varying(254)","nn":false,"pk":false,"id":false,"ml":254,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ShipName","ty":"character varying(200)","nn":false,"pk":false,"id":false,"ml":200,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ShipPhone","ty":"character varying(50)","nn":false,"pk":false,"id":false,"ml":50,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ShipTo","ty":"character varying(10)","nn":false,"pk":false,"id":false,"ml":10,"fk":null,"od":null,"en":"ShipTarget","ev":["Office","Person"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Status","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"ProjectStatus","ev":["Planned","InProgress","Ready","Completed","Cancelled"],"doc":"","def":null,"arr":false,"cc":false},{"n":"TargetRoomId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Rooms","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"TargetServiceId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Services","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Ticket","ty":"character varying(100)","nn":false,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ToOfficeId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Offices","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ToPersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Tracking","ty":"character varying(200)","nn":false,"pk":false,"id":false,"ml":200,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["OfficeId"],"u":false,"f":null},{"c":["OwnerAccountId"],"u":false,"f":null},{"c":["OwnerPersonId"],"u":false,"f":null},{"c":["TargetRoomId"],"u":false,"f":null},{"c":["TargetServiceId"],"u":false,"f":null},{"c":["ToOfficeId"],"u":false,"f":null},{"c":["ToPersonId"],"u":false,"f":null}],"fks":[{"c":["OfficeId"],"to":"Offices","od":"Restrict","req":true,"nav":"Office"},{"c":["OwnerAccountId"],"to":"Accounts","od":"SetNull","req":false,"nav":"OwnerAccount"},{"c":["OwnerPersonId"],"to":"People","od":"SetNull","req":false,"nav":"OwnerPerson"},{"c":["TargetRoomId"],"to":"Rooms","od":"SetNull","req":false,"nav":"TargetRoom"},{"c":["TargetServiceId"],"to":"Services","od":"SetNull","req":false,"nav":"TargetService"},{"c":["ToOfficeId"],"to":"Offices","od":"Restrict","req":false,"nav":"ToOffice"},{"c":["ToPersonId"],"to":"People","od":"SetNull","req":false,"nav":"ToPerson"}]},{"t":"Demands","c":"ProjectDemand","d":"projects","s":"Régi General projektek tervezett igénye (N db adott típusból, megengedett modellekkel).","en":"Planned demand: N assets of a type; each selected asset can be linked to a person.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetTypeId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"AssetTypes","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Label","ty":"character varying(100)","nn":false,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ModelIds","ty":"integer[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"Prep","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"PrepStatus","ev":["WaitingForErase","EraseDone","Imaging","Ready"],"doc":"","def":null,"arr":false,"cc":false},{"n":"ProjectId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Projects","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Quantity","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"TemplateId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetTypeId"],"u":false,"f":null},{"c":["ProjectId"],"u":false,"f":null}],"fks":[{"c":["AssetTypeId"],"to":"AssetTypes","od":"Restrict","req":true,"nav":"AssetType"},{"c":["ProjectId"],"to":"Projects","od":"Cascade","req":true,"nav":"Project"}]},{"t":"DemandItems","c":"ProjectDemandItem","d":"projects","s":"A tervezett igény kiválasztott eszközei, opcionálisan személyhez kötve.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Assets","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"DemandId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Demands","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetId"],"u":false,"f":null},{"c":["DemandId"],"u":false,"f":null},{"c":["PersonId"],"u":false,"f":null}],"fks":[{"c":["AssetId"],"to":"Assets","od":"Cascade","req":true,"nav":"Asset"},{"c":["DemandId"],"to":"Demands","od":"Cascade","req":true,"nav":"Demand"},{"c":["PersonId"],"to":"People","od":"SetNull","req":false,"nav":"Person"}]},{"t":"Participants","c":"ProjectParticipant","d":"projects","s":"Régi General projektek résztvevői a kiosztott eszközökkel (ComputerId, MonitorId…), checklist-tel és előkészítési állapottal.","en":"A person who gets equipment in the project (spec 13 \"Participants\").","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Checklist","ty":"text[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"ComputerId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Monitor2Id","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Monitor2Serial","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"MonitorId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"MonitorSerial","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OtherAssetIds","ty":"integer[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"PersonId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"People","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PickupDate","ty":"date","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Prep","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"PrepStatus","ev":["WaitingForErase","EraseDone","Imaging","Ready"],"doc":"","def":null,"arr":false,"cc":false},{"n":"ProjectId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Projects","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"TemplateId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"EquipmentTemplates","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["PersonId"],"u":false,"f":null},{"c":["TemplateId"],"u":false,"f":null},{"c":["ProjectId","PersonId"],"u":true,"f":null}],"fks":[{"c":["PersonId"],"to":"People","od":"Cascade","req":true,"nav":"Person"},{"c":["ProjectId"],"to":"Projects","od":"Cascade","req":true,"nav":"Project"},{"c":["TemplateId"],"to":"EquipmentTemplates","od":"SetNull","req":false,"nav":"Template"}]},{"t":"Replacements","c":"ProjectReplacement","d":"projects","s":"Régi General projektek cseréi: régi eszköz vissza, új eszköz ki, személynek vagy Service-nek.","en":"Replacement: an old asset comes back, a new one is handed over. Target is a person or a Service.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Due","ty":"date","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"NewAssetId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Assets","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OldAssetId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Assets","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ProjectId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Projects","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ReturnRequired","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ServiceId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Services","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Ticket","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["NewAssetId"],"u":false,"f":null},{"c":["OldAssetId"],"u":false,"f":null},{"c":["PersonId"],"u":false,"f":null},{"c":["ProjectId"],"u":false,"f":null},{"c":["ServiceId"],"u":false,"f":null}],"fks":[{"c":["NewAssetId"],"to":"Assets","od":"SetNull","req":false,"nav":"NewAsset"},{"c":["OldAssetId"],"to":"Assets","od":"Cascade","req":true,"nav":"OldAsset"},{"c":["PersonId"],"to":"People","od":"Cascade","req":false,"nav":"Person"},{"c":["ProjectId"],"to":"Projects","od":"Cascade","req":true,"nav":"Project"},{"c":["ServiceId"],"to":"Services","od":"SetNull","req":false,"nav":"Service"}]},{"t":"ProjectShipItems","c":"ProjectShipItem","d":"projects","s":"Shipment projekt eszközei, tételenként megjegyzéssel és cél-Service-szel.","en":"An asset sent in a Shipment project, with its own note and Destination Service.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Assets","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"DestServiceId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Services","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"character varying(500)","nn":false,"pk":false,"id":false,"ml":500,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ProjectId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Projects","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetId"],"u":false,"f":null},{"c":["DestServiceId"],"u":false,"f":null},{"c":["ProjectId","AssetId"],"u":true,"f":null}],"fks":[{"c":["AssetId"],"to":"Assets","od":"Cascade","req":true,"nav":"Asset"},{"c":["DestServiceId"],"to":"Services","od":"SetNull","req":false,"nav":"DestService"},{"c":["ProjectId"],"to":"Projects","od":"Cascade","req":true,"nav":"Project"}]},{"t":"Reports","c":"Report","d":"system","s":"Mentett riportok (definíció JSON-ban), tulajdonossal, megosztással.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Description","ty":"character varying(500)","nn":false,"pk":false,"id":false,"ml":500,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Json","ty":"jsonb","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"character varying(80)","nn":true,"pk":false,"id":false,"ml":80,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OwnerAccountId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OwnerName","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Shared","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"UpdatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["OwnerAccountId","Name"],"u":true,"f":null}],"fks":[]},{"t":"Returns","c":"ReturnExpectation","d":"assets","s":"Visszavárt eszközök (Awaiting Return): melyik ember melyik eszközét várjuk vissza, határidővel és állapottal.","en":"An expected return (db.returns in the old app). Opened by the User Status (not Active) or later by a project replacement. It never moves an asset: only a real return to stock closes it as Returned.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Assets","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ClosedAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Due","ty":"date","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"FromProject","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"FromStatus","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OpenedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"People","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ProjectId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"State","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"ReturnState","ev":["NotRequired","Awaiting","Returned","Cancelled"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Ticket","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetId","State"],"u":false,"f":null},{"c":["PersonId","State"],"u":false,"f":null}],"fks":[{"c":["AssetId"],"to":"Assets","od":"Cascade","req":true,"nav":"Asset"},{"c":["PersonId"],"to":"People","od":"Cascade","req":true,"nav":"Person"}]},{"t":"RolePermissions","c":"RolePermission","d":"security","s":"Jogosultsági mátrix: szerepkör × modul × művelet → Allowed / Allowed with approval / Not allowed. Itt van a Customization modul is.","en":"","pk":["RoleId","Module","Action"],"cols":[{"n":"RoleId","ty":"integer","nn":true,"pk":true,"id":false,"ml":null,"fk":"Roles","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Module","ty":"text","nn":false,"pk":true,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Action","ty":"text","nn":false,"pk":true,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"State","ty":"character varying(30)","nn":true,"pk":false,"id":false,"ml":30,"fk":null,"od":null,"en":"PermissionState","ev":["NotAllowed","Allowed","AllowedWithApproval"],"doc":"","def":null,"arr":false,"cc":false}],"idx":[],"fks":[{"c":["RoleId"],"to":"Roles","od":"Cascade","req":true,"nav":null}]},{"t":"Rooms","c":"Room","d":"floor","s":"Szobák irodánként (méret, emelet, ikon). ServiceIds: mely Service-eké a szoba (azonosító-lista).","en":"A room of an office (spec 12). Its floorplan lives in Office Layouts; exactly one of them is Ready (live).","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Floor","ty":"character varying(100)","nn":false,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Height","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Icon","ty":"character varying(60)","nn":false,"pk":false,"id":false,"ml":60,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Kind","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"RoomKind","ev":["Office","Server","Storage","Meeting"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OfficeId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Offices","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ServiceIds","ty":"integer[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":true,"cc":false},{"n":"Width","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["OfficeId","Name"],"u":true,"f":null}],"fks":[{"c":["OfficeId"],"to":"Offices","od":"Restrict","req":true,"nav":"Office"}]},{"t":"Services","c":"Service","d":"master","s":"Service-ek (szervezeti egységek). JobRoleIds: a Service-hez tartozó Job Role-ok (azonosító-lista).","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"JobRoleIds","ty":"integer[]","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":"'{}'::integer[]","arr":true,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["Name"],"u":true,"f":null}],"fks":[]},{"t":"Shipments","c":"Shipment","d":"projects","s":"Szállítmányok irodák / emberek között (Preparing → Sent → Received). Régi General projekthez vagy önállóan (Move Asset).","en":"Shipment between offices / countries (spec 13). Part of a project, or on its own (Move Asset › another office).","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"FromOfficeId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Offices","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ProjectId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Projects","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ReceivedAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ReceivedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"RecvPersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Required","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SendPersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SentAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"SentBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Status","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"ShipmentStatus","ev":["Preparing","Sent","Received","Cancelled"],"doc":"","def":null,"arr":false,"cc":false},{"n":"ToOfficeId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Offices","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ToPersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"People","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ToRoomId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Rooms","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Tracking","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["FromOfficeId"],"u":false,"f":null},{"c":["ProjectId"],"u":false,"f":null},{"c":["RecvPersonId"],"u":false,"f":null},{"c":["SendPersonId"],"u":false,"f":null},{"c":["ToOfficeId"],"u":false,"f":null},{"c":["ToPersonId"],"u":false,"f":null},{"c":["ToRoomId"],"u":false,"f":null}],"fks":[{"c":["FromOfficeId"],"to":"Offices","od":"Restrict","req":false,"nav":"FromOffice"},{"c":["ProjectId"],"to":"Projects","od":"SetNull","req":false,"nav":"Project"},{"c":["RecvPersonId"],"to":"People","od":"SetNull","req":false,"nav":"RecvPerson"},{"c":["SendPersonId"],"to":"People","od":"SetNull","req":false,"nav":"SendPerson"},{"c":["ToOfficeId"],"to":"Offices","od":"Restrict","req":false,"nav":"ToOffice"},{"c":["ToPersonId"],"to":"People","od":"SetNull","req":false,"nav":"ToPerson"},{"c":["ToRoomId"],"to":"Rooms","od":"SetNull","req":false,"nav":"ToRoom"}]},{"t":"ShipmentItems","c":"ShipmentItem","d":"projects","s":"Egy szállítmány eszközei, az eredeti hellyel (Origin*), hogy a küldés visszavonható legyen.","en":"An asset in a shipment, with where it was before Mark as Sent (\"origin\"), so Cancel sending can put it back.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Assets","od":"Restrict","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OriginDeskId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OriginKind","ty":"character varying(20)","nn":false,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"HolderKind","ev":["Storage","Person","not placed in a room yet.</summary>\n    Site","Room","Desk","Transit"],"doc":"","def":null,"arr":false,"cc":false},{"n":"OriginRoomId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ShipmentId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Shipments","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetId"],"u":false,"f":null},{"c":["ShipmentId"],"u":false,"f":null}],"fks":[{"c":["AssetId"],"to":"Assets","od":"Restrict","req":true,"nav":"Asset"},{"c":["ShipmentId"],"to":"Shipments","od":"Cascade","req":true,"nav":"Shipment"}]},{"t":"Files","c":"StoredFile","d":"docs","s":"Tárolt fájlok bájtként: generált PDF-ek, aláírt példányok, sablonfájlok. Így egy adatbázis-mentés mindent tartalmaz.","en":"A stored file: generated PDFs, template files, signed copies (bytes in the database, so a database backup holds everything).","pk":["Id"],"cols":[{"n":"Id","ty":"uuid","nn":true,"pk":true,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ContentType","ty":"character varying(100)","nn":true,"pk":false,"id":false,"ml":100,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Data","ty":"bytea","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"FileName","ty":"character varying(200)","nn":true,"pk":false,"id":false,"ml":200,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Size","ty":"bigint","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[],"fks":[]},{"t":"Images","c":"StoredImage","d":"master","s":"Feltöltött képek (modellképek, logó) bájtként az adatbázisban.","en":"Uploaded images (model photos, logo). Kept in the database so a backup has everything.","pk":["Id"],"cols":[{"n":"Id","ty":"uuid","nn":true,"pk":true,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ContentType","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"CreatedAt","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Data","ty":"bytea","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[],"fks":[]},{"t":"Swaps","c":"Swap","d":"assets","s":"Eszközcserék (régi → új, ok, hova került). Szándékosan idegen kulcs nélkül: a csere története az eszközök törlése után is megmarad.","en":"A replacement: the old asset comes back, the new one takes its place (spec 10.6).","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"By","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Date","ty":"date","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"HandedOverBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"NewAssetId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OldAssetId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"OldAssetNewStatus","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"AssetStatus","ev":["Working","Faulty","Missing","InRepair","Lost","Retired"],"doc":"","def":null,"arr":false,"cc":false},{"n":"PersonId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Place","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Reason","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"SwapReason","ev":["Failure","Damage","LostStolen","Upgrade","Other"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Ticket","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Ts","ty":"timestamp with time zone","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["NewAssetId"],"u":false,"f":null},{"c":["OldAssetId"],"u":false,"f":null}],"fks":[]},{"t":"SwapItems","c":"SwapItem","d":"projects","s":"Item Swap tételei: Send (kiküldött csere) vagy Return (visszavárt), tracked (eszköz) vagy non-tracked (név + darab), visszavételi ellenőrzéssel.","en":"An item of an Item Swap project. Tracked = an Asset record; Non-tracked = an accessory by name and quantity (cable, mouse, keyboard…), which never needs an Asset ID or a serial number.","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"AssetId","ty":"integer","nn":false,"pk":false,"id":false,"ml":null,"fk":"Assets","od":"SetNull","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Direction","ty":"character varying(10)","nn":true,"pk":false,"id":false,"ml":10,"fk":null,"od":null,"en":"SwapDirection","ev":["Send","Return"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Inspection","ty":"character varying(20)","nn":false,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"SwapInspection","ev":["Tested","Faulty","Repairable","UnderRepair","Other"],"doc":"","def":null,"arr":false,"cc":false},{"n":"InspectionNote","ty":"character varying(500)","nn":false,"pk":false,"id":false,"ml":500,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"character varying(150)","nn":false,"pk":false,"id":false,"ml":150,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Note","ty":"character varying(500)","nn":false,"pk":false,"id":false,"ml":500,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Order","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ProjectId","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":"Projects","od":"Cascade","en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Quantity","ty":"integer","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Received","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ReceivedAt","ty":"timestamp with time zone","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"ReceivedBy","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Tracked","ty":"boolean","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["AssetId"],"u":false,"f":null},{"c":["ProjectId"],"u":false,"f":null}],"fks":[{"c":["AssetId"],"to":"Assets","od":"SetNull","req":false,"nav":"Asset"},{"c":["ProjectId"],"to":"Projects","od":"Cascade","req":true,"nav":"Project"}]},{"t":"WorkModes","c":"WorkMode","d":"master","s":"Munkavégzési módok (Office, Hybrid, WFH…), viselkedéssel (Behavior), ami az eszköz helyét befolyásolja.","en":"","pk":["Id"],"cols":[{"n":"Id","ty":"integer","nn":true,"pk":true,"id":true,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Behavior","ty":"character varying(20)","nn":true,"pk":false,"id":false,"ml":20,"fk":null,"od":null,"en":"WorkModeBehavior","ev":["Onsite","Hybrid","no desk.</summary>\n    Wfh"],"doc":"","def":null,"arr":false,"cc":false},{"n":"Icon","ty":"text","nn":false,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false},{"n":"Name","ty":"text","nn":true,"pk":false,"id":false,"ml":null,"fk":null,"od":null,"en":null,"ev":null,"doc":"","def":null,"arr":false,"cc":false}],"idx":[{"c":["Name"],"u":true,"f":null}],"fks":[]}],"tree":{"Cities":"Countries","Offices":"Cities","Rooms":"Offices","Layouts":"Rooms","FloorObjects":"Layouts","Audits":"Offices","AuditLines":"Audits","People":"Offices","PersonTickets":"People","Returns":"People","Assets":"Offices","Swaps":"Assets","Projects":"Offices","Participants":"Projects","Demands":"Projects","DemandItems":"Demands","Replacements":"Projects","ProjectShipItems":"Projects","PrepSetups":"Projects","PrepLines":"PrepSetups","SwapItems":"Projects","Shipments":"Projects","ShipmentItems":"Shipments","AssetModels":"AssetTypes","CustomFieldSetTypes":"CustomFieldSets","CustomFields":"CustomFieldSets","EquipmentTemplateItems":"EquipmentTemplates","Accounts":"Roles","RolePermissions":"Roles","AccountLocations":"Accounts","AccountApprovalRules":"Accounts","Preferences":"Accounts","ApprovalRequests":"Accounts","Documents":"DocumentCategories","DocumentItems":"Documents","DocumentTemplateVersions":"DocumentTemplates","Reports":"Accounts"},"treeNotes":{"Shipments":"a projekt opcionális: önálló szállítmány is lehet (FromOffice kötelező)","Swaps":"logikai kapcsolat (nincs idegen kulcs)","Reports":"logikai kapcsolat (OwnerAccountId)","ApprovalRequests":"logikai kapcsolat (RequesterAccountId)","Accounts":"minden fióknak egy szerepköre van"},"soft":[{"t":"Log","c":"AssetId","to":"Assets","why":"A napló a törölt eszköz után is megmarad."},{"t":"Log","c":"PersonId","to":"People","why":"A napló a törölt személy után is megmarad."},{"t":"Log","c":"ProjectId","to":"Projects","why":"Projektnapló; törölt projekt után is megmarad."},{"t":"Log","c":"OfficeId","to":"Offices","why":"Írásakor kitöltve: ki láthatja a bejegyzést."},{"t":"Documents","c":"ProjectId","to":"Projects","why":"A projektből készült dokumentum."},{"t":"Documents","c":"OfficeId","to":"Offices","why":"Láthatóság irodánként."},{"t":"Documents","c":"PdfFileId","to":"Files","why":"A generált PDF."},{"t":"Documents","c":"SignedFileId","to":"Files","why":"A feltöltött aláírt példány."},{"t":"Documents","c":"TemplateVersionId","to":"DocumentTemplateVersions","why":"Melyik sablonverzióval készült."},{"t":"DocumentItems","c":"AssetId","to":"Assets","why":"Az eszköz adatai másolatként is benne vannak."},{"t":"DocumentTemplateVersions","c":"FileId","to":"Files","why":"A sablon PDF / kép fájlja."},{"t":"AuditLines","c":"AssetId","to":"Assets","why":"Az eszköz adatai másolatként is benne vannak."},{"t":"Swaps","c":"OldAssetId","to":"Assets","why":"A csere története megmarad."},{"t":"Swaps","c":"NewAssetId","to":"Assets","why":"A csere története megmarad."},{"t":"Swaps","c":"PersonId","to":"People","why":"Kinél történt a csere."},{"t":"Returns","c":"ProjectId","to":"Projects","why":"Melyik projekt nyitotta a visszavárást."},{"t":"Reports","c":"OwnerAccountId","to":"Accounts","why":"A riport tulajdonosa (OwnerName másolat)."},{"t":"ApprovalRequests","c":"RequesterAccountId","to":"Accounts","why":"A kérelmező (RequesterName másolat)."},{"t":"ApprovalRequests","c":"OfficeId","to":"Offices","why":"Melyik irodára vonatkozik."},{"t":"Participants","c":"ComputerId, MonitorId, Monitor2Id","to":"Assets","why":"A résztvevő kiosztott eszközei."},{"t":"Participants","c":"OtherAssetIds[]","to":"Assets","why":"További eszközök azonosító-listája."},{"t":"Demands","c":"TemplateId","to":"EquipmentTemplates","why":"Melyik sablonból jött (tájékoztató)."},{"t":"Demands","c":"ModelIds[]","to":"AssetModels","why":"Megengedett modellek."},{"t":"PrepLines","c":"AssetIds[]","to":"Assets","why":"A sorhoz kiválasztott eszközök (foglalás)."},{"t":"PrepSetups","c":"TemplateName","to":"EquipmentTemplates","why":"Név szerinti hivatkozás a forrás-sablonra."},{"t":"ShipmentItems","c":"OriginRoomId / OriginDeskId","to":"Rooms / FloorObjects","why":"Hol volt a küldés előtt (visszavonáshoz)."},{"t":"Projects","c":"OfficeIds[]","to":"Offices","why":"Régi General projekt további irodái."},{"t":"Rooms","c":"ServiceIds[]","to":"Services","why":"A szobát használó Service-ek."},{"t":"Services","c":"JobRoleIds[]","to":"JobRoles","why":"A Service Job Role-jai."},{"t":"EquipmentTemplates","c":"ServiceIds[]","to":"Services","why":"A sablon Service-ei (üres = bármely)."},{"t":"EquipmentTemplateItems","c":"ModelIds[]","to":"AssetModels","why":"Megengedett modellek."},{"t":"DashboardCategories","c":"RoleIds[]","to":"Roles","why":"Kik látják (üres = mindenki)."}],"settings":[{"k":"documents","f":"Data/DocumentService.cs","d":"Dokumentum-beállítások: szövegek, hely, alapértelmezett sablonok, e-aláírás."},{"k":"retention.logs","f":"Data/DocumentService.cs","d":"Log retention: alapszabály és eseményosztályonkénti szabály."},{"k":"retention.documents","f":"Data/DocumentService.cs","d":"Document retention: típusonként, kategóriánként, törlés a személlyel."},{"k":"general","f":"Data/MasterDataSetup.cs","d":"Cégnév, cím, ügyintéző, „aged” évek, dátum- / időformátum, időzóna."},{"k":"branding","f":"Data/MasterDataSetup.cs","d":"Színek, logó, sarkok, logó igazítása."},{"k":"project.accessories","f":"Data/MasterDataSetup.cs","d":"A projektek kiegészítő- / kábellistája."},{"k":"project.menu","f":"Data/MasterDataSetup.cs","d":"A Projects almenü (rejtett, átnevezett, sorrend, egyedi elemek)."},{"k":"fieldsets.provisioned","f":"Domain/AssetDetailFields.cs","d":"Mely eszköztípusok kaptak már automatikus fieldsetet."},{"k":"customization.policy","f":"Domain/Customization.cs","d":"Mit módosíthatnak a felhasználók maguknak."},{"k":"assets.listConfig","f":"Domain/Customization.cs","d":"Assets lista: oszlopnevek, sűrűség."},{"k":"people.listConfig","f":"Domain/Customization.cs","d":"People lista: oszlopnevek, sűrűség."},{"k":"people.defaultView","f":"Domain/Customization.cs","d":"People lista alapértelmezett oszlopai és szélességei."},{"k":"ui.typography","f":"Domain/Customization.cs","d":"Céges tipográfia (nevek, táblázatszöveg)."},{"k":"assets.roleViews","f":"Domain/Customization.cs","d":"Assets nézet szerepkörönként."},{"k":"people.details","f":"Domain/CustomValueRules.cs","d":"People Details mezők sorrendje, neve, csoportjai."},{"k":"upgrades.prepLinesLocked","f":"Domain/Sidebar.cs","d":"Egyszeri frissítés jelzője (régi sablonsorok zárolása)."},{"k":"assets.defaultView","f":"Endpoints/AssetViewEndpoints.cs","d":"A céges alapértelmezett Assets nézet."},{"k":"assets.display","f":"Endpoints/AssetViewEndpoints.cs","d":"Assets lista megjelenítése (City / Office, Location oszlop)."},{"k":"dashboard.default","f":"Endpoints/DashboardEndpoints.cs","d":"A céges alapértelmezett Dashboard-elrendezés."},{"k":"default.views","f":"Endpoints/DashboardEndpoints.cs","d":"Szerepkörönkénti alapnézetek (Assets, People)."},{"k":"labels","f":"Endpoints/LabelEndpoints.cs","d":"Címkenyomtatás beállításai."},{"k":"location.picker","f":"Endpoints/PickerEndpoints.cs","d":"A felső helyválasztóból elrejtett elemek."},{"k":"assets.menu","f":"Endpoints/ProjectSettingsEndpoints.cs","d":"Az Assets almenü (nézetek és Quick Categories)."},{"k":"security.upgrades","f":"Security/SecuritySetup.cs","d":"Egyszeri jogosultsági frissítések jelzői."}],"prefs":[{"k":"assets.view","d":"Saját Assets-nézet és Saved Views."},{"k":"people.view","d":"Saját People-nézet."},{"k":"logs.view","d":"Logs szűrők."},{"k":"dashboard.layout","d":"Saját Dashboard (ha a policy engedi)."},{"k":"nav.state","d":"Bal menü állapota, alapnézetek."},{"k":"projects.columns","d":"Projects lista oszlopai."},{"k":"documents.columns","d":"Documents lista oszlopai."},{"k":"logs.columns","d":"Logs oszlopai."},{"k":"ui.theme","d":"Világos / sötét téma."},{"k":"ui.typography","d":"Saját szövegstílus (ha engedett)."}],"migrations":["20261108120900_InitialCreate","20261108123615_AuthAndPermissions","20261108131114_MasterDataAndCity","20261108133657_AssetsSwapsPreferences","20261108140454_PeopleReturnsTickets","20261108203738_FloorplanAndAudit","20261108215633_ProjectsAndShipments","20261108222035_EquipmentTemplates","20261108224340_Documents","20261109171348_LabelPresets","20261109180214_Reports","20261109194743_Approvals","20261113075035_LogOffice","20261113130454_PurchaseAndReturnDates","20261113132804_TypeHiddenDetails","20261113142628_PeopleCustomFields","20261114154909_TypedProjects","20261114173134_ShipmentProjects","20261121104359_DetailOrder","20261121111029_Customization","20261121113648_DashboardCategories","20261121121633_ProjectPhase4","20261121155419_PrivacyRetention"],"sequences":["asset_tag_seq"]}</script>
+<script>
+(async function () {
+  const inline = document.getElementById('db-data');
+  let DB;
+  try { DB = inline ? JSON.parse(inline.textContent) : await (await fetch('db-data.json')).json() }
+  catch (e) { document.getElementById('catalog').innerHTML = '<p class="empty">Az adatfájl (db-data.json) nem töltődött be. Frissítsd az oldalt.</p>'; return }
+  const byName = Object.fromEntries(DB.tables.map(t => [t.t, t]));
+  const dom = Object.fromEntries(DB.domains.map(d => [d.key, d]));
+  const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const dv = k => `--dom: var(--d-${k})`;
+  const tlink = n => `<a href="#t-${esc(n)}" class="mono" data-t="${esc(n)}">${esc(n)}</a>`;
+  const incoming = {}; for (const t of DB.tables) for (const f of t.fks) (incoming[f.to] ??= []).push({ from: t.t, ...f });
+  const softIn = {}, softOut = {}; for (const s of DB.soft) { (softOut[s.t] ??= []).push(s); for (const x of s.to.split(' / ')) (softIn[x] ??= []).push(s) }
+
+  // ---- legend and domain filter
+  let activeDom = null;
+  document.getElementById('legend-domains').innerHTML = DB.domains.map(d =>
+    `<span class="chip" style="${dv(d.key)};cursor:default" title="${esc(d.desc)}"><span class="dom-dot"></span>${esc(d.name)} <span class="muted">${DB.tables.filter(t => t.d === d.key).length}</span></span>`).join('');
+  const domFilter = document.getElementById('dom-filter');
+  domFilter.innerHTML = DB.domains.map(d => `<button type="button" class="chip" style="${dv(d.key)}" data-d="${d.key}" aria-pressed="false"><span class="dom-dot"></span>${esc(d.name)}</button>`).join('');
+  domFilter.addEventListener('click', e => {
+    const b = e.target.closest('button[data-d]'); if (!b) return;
+    activeDom = activeDom === b.dataset.d ? null : b.dataset.d;
+    domFilter.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.d === activeDom)));
+    filterCatalog();
+  });
+
+  // ---- tree
+  const kids = {}; for (const [c, p] of Object.entries(DB.tree)) (kids[p] ??= []).push(c);
+  const order = Object.fromEntries(DB.domains.map((d, i) => [d.key, i]));
+  const sortT = (a, b) => (order[byName[a].d] - order[byName[b].d]) || a.localeCompare(b);
+  const roots = DB.tables.map(t => t.t).filter(n => !DB.tree[n]).sort(sortT);
+  function node(n) {
+    const t = byName[n], ch = (kids[n] ?? []).sort(sortT), parent = DB.tree[n];
+    const also = [...new Set(t.fks.map(f => f.to).filter(x => x !== parent && x !== n))];
+    const note = DB.treeNotes[n] ? ` <span class="muted small">(${esc(DB.treeNotes[n])})</span>` : '';
+    const short = t.s.split(/(?<=\.)\s/)[0];
+    return `<li style="${dv(t.d)}"><div class="node">
+      <button class="tog" type="button" aria-label="${ch.length ? 'Ág nyitása / zárása: ' + esc(n) : ''}" ${ch.length ? 'aria-expanded="true"' : 'disabled tabindex="-1"'}>${ch.length ? '−' : ''}</button>
+      <a class="tname" href="#t-${esc(n)}" data-t="${esc(n)}">${esc(n)}</a>
+      <span class="tdesc">${esc(short)}${note}</span>
+      ${also.length ? `<span class="also" title="További idegen kulcsok">${also.map(a => `<a href="#t-${esc(a)}" data-t="${esc(a)}">→ ${esc(a)}</a>`).join('')}</span>` : ''}
+    </div>${ch.length ? `<ul>${ch.map(node).join('')}</ul>` : ''}</li>`;
+  }
+  const tree = document.getElementById('tree');
+  tree.innerHTML = roots.map(node).join('');
+  tree.addEventListener('click', e => {
+    const b = e.target.closest('button.tog'); if (!b || b.disabled) return;
+    const li = b.closest('li'); const closed = li.classList.toggle('collapsed');
+    b.textContent = closed ? '+' : '−'; b.setAttribute('aria-expanded', String(!closed));
+  });
+  const setAll = open => tree.querySelectorAll('li').forEach(li => { const b = li.querySelector(':scope > .node > .tog'); if (!b || b.disabled) return; li.classList.toggle('collapsed', !open); b.textContent = open ? '−' : '+'; b.setAttribute('aria-expanded', String(open)) });
+  document.getElementById('tree-open').onclick = () => setAll(true);
+  document.getElementById('tree-close').onclick = () => { setAll(false); roots.forEach(r => { const li = tree.querySelector(`a[data-t="${r}"]`)?.closest('li'); if (li) { li.classList.remove('collapsed'); const b = li.querySelector(':scope > .node > .tog'); if (b && !b.disabled) { b.textContent = '−'; b.setAttribute('aria-expanded', 'true') } } }) };
+
+  // ---- catalog
+  const typeText = c => (c.ty || '?') + (c.arr && !/\[\]$/.test(c.ty) ? '[]' : '');
+  function card(t) {
+    const uniq = t.idx.filter(i => i.u);
+    const uq1 = new Set(uniq.filter(i => i.c.length === 1).map(i => i.c[0]));
+    const rows = t.cols.map(c => {
+      const keys = [c.pk && '<span class="key pk">PK</span>', c.fk && '<span class="key fk">FK</span>', uq1.has(c.n) && '<span class="key">UQ</span>', c.id && '<span class="key">identity</span>', c.cc && '<span class="key">verzió</span>'].filter(Boolean).join(' ');
+      const ref = c.fk ? `${tlink(c.fk)} <span class="pill od-${c.od}">${c.od}</span>` : (softOut[t.t]?.find(s => s.c.split(/,\s*|\s*\/\s*/).map(x => x.replace('[]', '')).includes(c.n)) ? `<span class="pill od-soft">logikai</span> ${softOut[t.t].filter(s => s.c.split(/,\s*|\s*\/\s*/).map(x => x.replace('[]', '')).includes(c.n)).map(s => s.to.split(' / ').map(tlink).join(' / ')).join(', ')}` : '');
+      const ev = c.ev ? `<div class="enumv">${esc(c.en)}: ${c.ev.map(esc).join(' · ')}</div>` : '';
+      const def = c.def != null ? `<code>${esc(c.def)}</code>` : '';
+      return `<tr data-col="${esc(c.n.toLowerCase())}" data-type="${esc((c.ty || '').toLowerCase())}">
+        <td class="c-name">${esc(c.n)}</td><td class="c-type">${esc(typeText(c))}</td><td>${c.nn ? '<span class="key">NOT NULL</span>' : '<span class="muted small">NULL</span>'}</td>
+        <td>${keys}</td><td>${ref}</td><td>${def}</td><td class="c-doc">${esc(c.doc)}${ev}</td></tr>`;
+    }).join('');
+    const idx = t.idx.length ? `<ul>${t.idx.map(i => `<li><code>${i.c.map(esc).join(', ')}</code>${i.u ? ' <span class="key">UQ</span>' : ''}${i.f ? ` <span class="muted small">ahol ${esc(i.f)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">Nincs külön index (csak az elsődleges kulcs).</p>';
+    const inc = (incoming[t.t] ?? []);
+    const incHtml = inc.length ? `<ul>${inc.map(f => `<li>${tlink(f.from)}<code>.${f.c.map(esc).join(', ')}</code> <span class="pill od-${f.od}">${f.od}</span>${f.req ? '' : ' <span class="muted small">opcionális</span>'}</li>`).join('')}</ul>` : '<p class="muted small">Egy tábla sem hivatkozik rá idegen kulccsal.</p>';
+    const sIn = softIn[t.t] ?? [];
+    const softHtml = sIn.length ? `<ul>${sIn.map(s => `<li>${tlink(s.t)}<code>.${esc(s.c)}</code> <span class="muted small">${esc(s.why)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nincs.</p>';
+    return `<details class="tcard" id="t-${esc(t.t)}" style="${dv(t.d)}" data-name="${esc(t.t.toLowerCase())} ${esc(t.c.toLowerCase())}" data-d="${t.d}">
+      <summary><span class="tn">${esc(t.t)}</span><span class="muted small">C# osztály: ${esc(t.c)}</span>
+        <span class="chip" style="cursor:default"><span class="dom-dot"></span>${esc(dom[t.d].name)}</span>
+        <span class="muted small">${t.cols.length} oszlop · ${t.fks.length} FK · ${inc.length} hivatkozik rá</span>
+        <span class="tsum">${esc(t.s)}</span></summary>
+      <div class="body">
+        ${t.en ? `<div class="en">A kód leírása: ${esc(t.en)}</div>` : ''}
+        <div class="scroll-x"><table class="grid"><thead><tr><th>Oszlop</th><th>Típus</th><th>Null</th><th>Kulcs</th><th>Hivatkozás · törléskor</th><th>Alapérték</th><th>Leírás</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="cols3">
+          <div class="sub"><h4>Elsődleges kulcs és indexek</h4><p class="small" style="margin:0 0 4px">PK: <code>${t.pk.map(esc).join(' + ') || '–'}</code></p>${idx}</div>
+          <div class="sub"><h4>Hivatkozik rá (idegen kulcs)</h4>${incHtml}</div>
+          <div class="sub"><h4>Logikai hivatkozások rá</h4>${softHtml}</div>
+        </div>
+      </div></details>`;
+  }
+  const catalog = document.getElementById('catalog');
+  catalog.innerHTML = [...DB.tables].sort((a, b) => sortT(a.t, b.t)).map(card).join('') + '<p class="empty" id="cat-empty" hidden>Nincs találat.</p>';
+  const q = document.getElementById('q');
+  function filterCatalog() {
+    const s = q.value.trim().toLowerCase(); let shown = 0;
+    catalog.querySelectorAll('details.tcard').forEach(d => {
+      const domOk = !activeDom || d.dataset.d === activeDom;
+      let hit = !s || d.dataset.name.includes(s);
+      d.querySelectorAll('tbody tr').forEach(tr => { const m = !!s && (tr.dataset.col.includes(s) || tr.dataset.type.includes(s)); tr.classList.toggle('hit', m); if (m) hit = true });
+      const show = domOk && hit; d.hidden = !show; if (show) shown++;
+      if (s && show) d.open = true;
+    });
+    document.getElementById('cat-empty').hidden = shown > 0;
+  }
+  q.addEventListener('input', filterCatalog);
+  document.getElementById('cards-open').onclick = () => catalog.querySelectorAll('details.tcard:not([hidden])').forEach(d => d.open = true);
+  document.getElementById('cards-close').onclick = () => catalog.querySelectorAll('details.tcard').forEach(d => d.open = false);
+
+  function openTable(name, scroll) {
+    const d = document.getElementById('t-' + name); if (!d) return;
+    if (d.hidden) { q.value = ''; activeDom = null; domFilter.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', 'false')); filterCatalog() }
+    d.open = true; d.classList.remove('flash'); void d.offsetWidth; d.classList.add('flash');
+    if (scroll) d.scrollIntoView({ block: 'start' });
+  }
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[data-t]'); if (!a) return;
+    e.preventDefault(); history.replaceState(null, '', '#t-' + a.dataset.t); openTable(a.dataset.t, true);
+  });
+  const fromHash = () => { const h = decodeURIComponent(location.hash.slice(1)); if (h.startsWith('t-')) openTable(h.slice(2), true) };
+  window.addEventListener('hashchange', fromHash);
+
+  // ---- relations
+  const rels = DB.tables.flatMap(t => t.fks.map(f => ({ from: t.t, ...f }))).sort((a, b) => sortT(a.from, b.from) || a.c[0].localeCompare(b.c[0]));
+  const relTable = document.getElementById('rel-table');
+  const relRows = rels.map(r => `<tr data-s="${esc((r.from + ' ' + r.c.join(' ') + ' ' + r.to + ' ' + r.od).toLowerCase())}">
+    <td>${tlink(r.from)}<code>.${r.c.map(esc).join(', ')}</code></td><td>→ ${tlink(r.to)}</td>
+    <td>${r.req ? '<span class="key">kötelező</span>' : '<span class="muted small">opcionális</span>'}</td><td><span class="pill od-${r.od}">${r.od}</span></td>
+    <td class="muted small">${r.nav ? 'navigáció: ' + esc(r.nav) : ''}</td></tr>`).join('');
+  relTable.innerHTML = `<thead><tr><th>Gyerek (oszlop)</th><th>Szülő</th><th>Kötelező</th><th>Szülő törlésekor</th><th></th></tr></thead><tbody>${relRows}</tbody>`;
+  document.getElementById('q-rel').addEventListener('input', e => { const s = e.target.value.trim().toLowerCase(); relTable.querySelectorAll('tbody tr').forEach(tr => tr.hidden = !!s && !tr.dataset.s.includes(s)) });
+
+  document.getElementById('soft-table').innerHTML = `<thead><tr><th>Tábla (oszlop)</th><th>Mire mutat</th><th>Miért nincs idegen kulcs / mit tárol</th></tr></thead><tbody>${
+    DB.soft.map(s => `<tr><td>${tlink(s.t)}<code>.${esc(s.c)}</code></td><td>${s.to.split(' / ').map(tlink).join(' / ')}</td><td>${esc(s.why)}</td></tr>`).join('')}</tbody>`;
+
+  // ---- JSON stores
+  document.getElementById('settings-table').innerHTML = `<thead><tr><th>Settings kulcs (globális)</th><th>Mit tárol</th></tr></thead><tbody>${
+    [...DB.settings].sort((a, b) => a.k.localeCompare(b.k)).map(s => `<tr><td class="c-name">${esc(s.k)}</td><td>${esc(s.d)}<div class="muted small mono">${esc(s.f)}</div></td></tr>`).join('')}</tbody>`;
+  document.getElementById('prefs-table').innerHTML = `<thead><tr><th>Preferences kulcs (fiókonként)</th><th>Mit tárol</th></tr></thead><tbody>${
+    DB.prefs.map(s => `<tr><td class="c-name">${esc(s.k)}</td><td>${esc(s.d)}</td></tr>`).join('')}</tbody>`;
+  const jcols = DB.tables.flatMap(t => t.cols.filter(c => c.ty === 'jsonb' || c.arr || /\[\]$/.test(c.ty)).map(c => ({ t: t.t, ...c })));
+  document.getElementById('jsoncols-table').innerHTML = `<thead><tr><th>JSON- és lista-oszlopok</th><th>Típus</th><th>Leírás</th></tr></thead><tbody>${
+    jcols.map(c => `<tr><td>${tlink(c.t)}<code>.${esc(c.n)}</code></td><td class="c-type">${esc(typeText(c))}</td><td>${esc(c.doc)}</td></tr>`).join('')}</tbody>`;
+
+  // ---- migrations
+  document.getElementById('mig-table').innerHTML = `<thead><tr><th>#</th><th>Időpont (UTC)</th><th>Migráció</th></tr></thead><tbody>${
+    DB.migrations.map((m, i) => { const [ts, ...rest] = m.split('_'); const d = `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)} ${ts.slice(8, 10)}:${ts.slice(10, 12)}`;
+      return `<tr><td class="muted">${i + 1}</td><td class="c-type">${d}</td><td class="c-name">${esc(rest.join('_'))}</td></tr>` }).join('')}</tbody>`;
+  document.getElementById('seqs').innerHTML = DB.sequences.map(s => `<code>${esc(s)}</code>`).join(', ') + ' (az eszközazonosító sorszáma)';
+
+  fromHash();
+})();
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>
+  (function () {
+    var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (window.mermaid) { mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', er: { useMaxWidth: false }, securityLevel: 'strict' }); mermaid.run({ querySelector: 'pre.mermaid' }); }
+    else document.querySelectorAll('pre.mermaid').forEach(function (p) { p.insertAdjacentHTML('beforebegin', '<p class="muted small">A diagram internetkapcsolattal jelenik meg (Mermaid). Addig a leírása látszik.</p>'); });
+  })();
+</script>
+</body>
+</html>
